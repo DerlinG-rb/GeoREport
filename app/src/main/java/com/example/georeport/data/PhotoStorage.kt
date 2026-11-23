@@ -65,12 +65,13 @@ class PhotoStorage(context: Context) {
         }
     }
 
-    fun preview(file: File): Bitmap {
+    fun preview(file: File, maxEdge: Int = 1280): Bitmap {
+        require(maxEdge > 0)
         val options = dimensions(file)
         options.inJustDecodeBounds = false
         // BitmapFactory defaults to zero; our sampling arithmetic requires one.
         options.inSampleSize = 1
-        while (maxOf(options.outWidth, options.outHeight) > 1280 * options.inSampleSize) {
+        while (maxOf(options.outWidth, options.outHeight) > maxEdge * options.inSampleSize) {
             options.inSampleSize *= 2
         }
         val bitmap = BitmapFactory.decodeFile(file.absolutePath, options)

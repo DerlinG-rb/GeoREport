@@ -19,8 +19,18 @@ import android.os.Bundle
 import android.util.Log
 import android.view.MotionEvent
 import android.view.View
+import android.widget.ImageView
+import android.widget.LinearLayout
+import androidx.activity.OnBackPressedCallback
+import com.example.georeport.ui.common.designPanel
+import com.example.georeport.ui.common.designText
+import com.example.georeport.ui.common.roundedSurface
+import com.example.georeport.ui.common.dp
+import com.example.georeport.ui.common.reportNavigation
+import com.google.android.material.button.MaterialButton
 import android.widget.ArrayAdapter
 import com.example.georeport.ui.common.showFeedback
+import com.example.georeport.ui.common.applyGeoSecondaryButton
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -30,6 +40,8 @@ import com.example.georeport.ui.common.fitScreenContent
 import com.example.georeport.R
 import com.example.georeport.data.IncidentReport
 import com.example.georeport.data.PhotoStorage
+import com.example.georeport.data.ReportService
+import com.example.georeport.data.ReportSaveResult
 import com.example.georeport.data.ReportStore
 import com.example.georeport.data.UserStore
 import com.example.georeport.databinding.ActivityHomeBinding
@@ -135,16 +147,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private val incidentCategories by lazy {
-        listOf(
-            getString(R.string.category_pothole),
-            getString(R.string.category_lighting),
-            getString(R.string.category_garbage),
-            getString(R.string.category_water_leak),
-            getString(R.string.category_fallen_tree),
-            getString(R.string.category_traffic_sign),
-            getString(R.string.category_electrical_hazard),
-            getString(R.string.category_other)
-        )
+        com.example.georeport.domain.IncidentTypes.names
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -167,7 +170,21 @@ class HomeActivity : AppCompatActivity() {
 
         binding = ActivityHomeBinding.inflate(layoutInflater)
         setContentView(binding.root)
-        fitScreenContent(binding.root)
+        fitScreenContent(binding.root) { window ->
+            keyboardVisible = window.keyboardVisible
+            binding.bottomBar.visibility = if (stage == Stage.HOME && !keyboardVisible) View.VISIBLE else View.GONE
+            if (!keyboardVisible) {
+                val mapHeight = minOf(window.widthDp * 3 / 5, window.heightDp / 2).coerceIn(120, 360)
+                val params = binding.reportMapCard.layoutParams
+                if (params.height != dp(mapHeight)) {
+                    params.height = dp(mapHeight)
+                    binding.reportMapCard.layoutParams = params
+                }
+            }
+            val stack = window.widthDp < 380 || resources.configuration.fontScale >= 1.3f
+            adaptPhotoActions(binding.captureActions, stack)
+            adaptPhotoActions(binding.photoActions, stack)
+        }
 
         userStore = UserStore(this)
         reportStore = ReportStore(this)
@@ -209,6 +226,13 @@ class HomeActivity : AppCompatActivity() {
         setupLocationClient()
         setupOpenStreetMap()
         setupListeners()
+        setupReportFlow(savedInstanceState)
+        if (savedInstanceState?.containsKey("report_lat") == true) {
+            updateIncidentLocation(
+                GeoPoint(savedInstanceState.getDouble("report_lat"), savedInstanceState.getDouble("report_lon")),
+                resolveAddress = false
+            )
+        }
         val protectedPhoto = selectedPhotoPath
         val protectedCamera = tempCameraPath
         lifecycleScope.launch(Dispatchers.IO) {
@@ -230,10 +254,121 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        outState.putString("report_stage", stage.name)
+        selectedIncidentPoint?.let {
+            outState.putDouble("report_lat", it.latitude)
+            outState.putDouble("report_lon", it.longitude)
+        }
         tempCameraPath?.let { outState.putString("TEMP_CAMERA_PATH", it) }
         tempCameraUri?.let { outState.putParcelable("TEMP_CAMERA_URI", it) }
         selectedImageUri?.let { outState.putParcelable("SELECTED_IMAGE_URI", it) }
         selectedPhotoPath?.let { outState.putString("SELECTED_PHOTO_PATH", it) }
+    }
+
+    private enum class Stage { HOME, CAPTURE, REVIEW, SEND }
+    private var stage = Stage.HOME
+    private var keyboardVisible = false
+
+    private fun adaptPhotoActions(row: LinearLayout, stack: Boolean) {
+        val orientation = if (stack) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        for (index in 0 until row.childCount) {
+            val child = row.getChildAt(index)
+            val params = child.layoutParams as LinearLayout.LayoutParams
+            val width = if (stack) LinearLayout.LayoutParams.MATCH_PARENT else 0
+            val weight = if (stack) 0f else 1f
+            val gap = if (stack || index == row.childCount - 1) 0 else dp(6)
+            if (params.width != width || params.weight != weight || params.marginEnd != gap) {
+                params.width = width
+                params.weight = weight
+                params.marginEnd = gap
+                child.layoutParams = params
+            }
+        }
+        if (row.orientation != orientation) row.orientation = orientation
+    }
+
+    private fun setupReportFlow(state: Bundle?) {
+        binding.bottomBar.addView(reportNavigation(false, 1) {
+            if (it == 2) binding.btnHistory.performClick() else binding.btnProfile.performClick()
+        })
+        binding.btnStartReport.setOnClickListener { showStage(Stage.CAPTURE) }
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (savingReport) return
+                when (stage) {
+                    Stage.SEND -> showStage(Stage.REVIEW)
+                    Stage.REVIEW -> showStage(Stage.CAPTURE)
+                    Stage.CAPTURE -> showStage(Stage.HOME)
+                    Stage.HOME -> finish()
+                }
+            }
+        })
+        val restored = state?.getString("report_stage")?.let(Stage::valueOf) ?: Stage.HOME
+        showStage(if (restored == Stage.SEND) Stage.REVIEW else restored)
+    }
+
+    private fun showStage(next: Stage) {
+        stage = next
+        val dashboard = next == Stage.HOME
+        val review = next == Stage.REVIEW
+        binding.dashboard.visibility = if (dashboard) View.VISIBLE else View.GONE
+        binding.dashboardActions.visibility = binding.dashboard.visibility
+        binding.mapSection.visibility = if (dashboard || review) View.VISIBLE else View.GONE
+        updateMapLabel()
+        if (dashboard) incidentMarker?.closeInfoWindow()
+        binding.bottomBar.visibility = if (dashboard && !keyboardVisible) View.VISIBLE else View.GONE
+        binding.reportProgress.visibility = if (dashboard) View.GONE else View.VISIBLE
+        binding.cardPhotoEvidence.visibility = if (next == Stage.CAPTURE || review) View.VISIBLE else View.GONE
+        binding.cardIncidentCategory.visibility = if (review) View.VISIBLE else View.GONE
+        binding.cardDetails.visibility = binding.cardIncidentCategory.visibility
+        binding.confirmation.visibility = if (next == Stage.SEND) View.VISIBLE else View.GONE
+        binding.btnSubmitReport.visibility = if (dashboard) View.GONE else View.VISIBLE
+        binding.btnSubmitReport.text = if (next == Stage.SEND) "Enviar reporte" else "Continuar"
+        binding.stageTitle.text = when (next) {
+            Stage.HOME -> ""
+            Stage.CAPTURE -> "Capturar incidencia"
+            Stage.REVIEW -> "Revisar reporte"
+            Stage.SEND -> "Enviar reporte"
+        }
+        val dots = listOf(binding.dotCapture, binding.dotReview, binding.dotSend)
+        listOf(binding.stepCapture, binding.stepReview, binding.stepSend).forEachIndexed { index, label ->
+            val step = index + 1
+            val current = step == next.ordinal
+            val complete = step < next.ordinal
+            val labelColor = if (step <= next.ordinal) R.color.primary_dark else R.color.text_secondary
+            label.setTextColor(ContextCompat.getColor(this, labelColor))
+            label.isSelected = current
+            dots[index].apply {
+                text = if (complete) "✓" else step.toString()
+                setTextColor(ContextCompat.getColor(this@HomeActivity, if (current || complete) R.color.white else labelColor))
+                background = roundedSurface(if (current || complete) R.color.primary_dark else R.color.mock_panel, 100)
+            }
+        }
+        binding.toolbarHome.navigationIcon = if (dashboard) null else ContextCompat.getDrawable(this, R.drawable.ic_arrow_back)
+        binding.toolbarHome.navigationContentDescription = getString(R.string.navigate_back)
+        binding.toolbarHome.setNavigationOnClickListener { onBackPressedDispatcher.onBackPressed() }
+
+        binding.homeScrollView.post { binding.homeScrollView.scrollTo(0, 0) }
+    }
+
+    private fun confirmReport() {
+        binding.confirmation.removeAllViews()
+        binding.confirmation.addView(designText("Confirma tu reporte", 26f))
+        binding.confirmation.addView(designText("Revisa la información antes de enviarlo.", 14f))
+        val preview = binding.ivIncidentPhoto.drawable
+        binding.confirmation.addView(designPanel {
+            addView(ImageView(this@HomeActivity).apply {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                setImageDrawable(preview?.constantState?.newDrawable(resources))
+                contentDescription = "Fotografía del reporte"
+            }, LinearLayout.LayoutParams(-1, dp(188)))
+            addView(designText(binding.actvIncidentCategory.text.toString(), 20f))
+            val location = binding.etLocation.text.toString().ifBlank { getString(R.string.msg_location_pinned) }
+            addView(designText(location))
+            addView(designText(binding.tvCoordinates.text.toString(), 14f))
+            if (!binding.etDescription.text.isNullOrBlank()) addView(designText(binding.etDescription.text.toString()))
+        })
+        showStage(Stage.SEND)
     }
 
     private fun setupUserHeader() {
@@ -244,23 +379,29 @@ class HomeActivity : AppCompatActivity() {
             ?: ""
 
         currentUserEmail = userEmail
-        binding.tvUserEmailDisplay.text = if (userEmail.isNotBlank()) {
-            userEmail
-        } else {
-            getString(R.string.home_header_welcome)
-        }
+        val name = userStore.getUserName(userEmail) ?: getString(R.string.profile_user)
+        binding.tvProfileName.text = name
+        binding.greeting.text = "Hola, ${name.substringBefore(' ')}"
+        binding.btnProfile.contentDescription = getString(R.string.profile_open_named, name)
+
     }
 
+    /** Muestra el catálogo completo con iconos sin cambiar los valores almacenados. */
     private fun setupCategoriesDropdown() {
-        val adapter = ArrayAdapter(
-            this,
-            android.R.layout.simple_dropdown_item_1line,
-            incidentCategories
-        )
+        val adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_dropdown_item_1line, incidentCategories) {
+            /** Muestra el nombre completo y el icono del tipo sin alterar el valor almacenado. */
+            override fun getView(position: Int, convertView: android.view.View?, parent: android.view.ViewGroup): android.view.View {
+                return (super.getView(position, convertView, parent) as android.widget.TextView).apply {
+                    isSingleLine = false; maxLines = 3
+                    setCompoundDrawablesRelativeWithIntrinsicBounds(com.example.georeport.ui.common.incidentIcon(getItem(position).orEmpty()), 0, 0, 0)
+                    compoundDrawablePadding = (8 * resources.displayMetrics.density).toInt()
+                }
+            }
+        }
         binding.actvIncidentCategory.setAdapter(adapter)
 
         binding.actvIncidentCategory.setOnItemClickListener { _, _, position, _ ->
-            syncSelectedChip(incidentCategories[position])
+            syncSelectedChip(adapter.getItem(position).orEmpty())
         }
     }
 
@@ -424,6 +565,7 @@ class HomeActivity : AppCompatActivity() {
                 if (location != null) {
                     val geoPoint = GeoPoint(location.latitude, location.longitude)
                     lastUserGeoPoint = geoPoint
+                    updateMapLabel()
                     if (updateIncidentPoint || selectedIncidentPoint == null) {
                         updateIncidentLocation(geoPoint)
                     } else if (selectedIncidentPoint != null) {
@@ -456,6 +598,7 @@ class HomeActivity : AppCompatActivity() {
                 if (loc != null) {
                     val geoPoint = GeoPoint(loc.latitude, loc.longitude)
                     lastUserGeoPoint = geoPoint
+                    updateMapLabel()
                     if (updateIncidentPoint || selectedIncidentPoint == null) {
                         updateIncidentLocation(geoPoint)
                     }
@@ -495,12 +638,20 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
-    private fun updateIncidentLocation(point: GeoPoint) {
+    private fun updateMapLabel() {
+        binding.tvMapInstruction.text = when {
+            stage != Stage.HOME -> getString(R.string.map_instruction)
+            lastUserGeoPoint != null -> getString(R.string.map_gps_available)
+            else -> getString(R.string.map_location)
+        }
+    }
+
+    private fun updateIncidentLocation(point: GeoPoint, resolveAddress: Boolean = true) {
         selectedIncidentPoint = point
         incidentMarker?.position = point
         incidentMarker?.setVisible(true)
         try {
-            incidentMarker?.showInfoWindow()
+            if (stage == Stage.REVIEW) incidentMarker?.showInfoWindow()
         } catch (e: Exception) {
             // Ignorado
         }
@@ -513,8 +664,7 @@ class HomeActivity : AppCompatActivity() {
             point.longitude
         )
 
-        // Geocodificación inversa en segundo plano
-        resolveAddressFromCoordinates(point)
+        if (resolveAddress) resolveAddressFromCoordinates(point)
     }
 
     private fun resolveAddressFromCoordinates(point: GeoPoint) {
@@ -635,13 +785,22 @@ class HomeActivity : AppCompatActivity() {
 
         // Envío del reporte ciudadano
         binding.btnSubmitReport.setOnClickListener {
-            validateAndSubmitReport()
+            when (stage) {
+                Stage.CAPTURE -> {
+                    if (photoJob?.isActive == true) return@setOnClickListener
+                    if (selectedPhotoPath == null) binding.root.showFeedback(R.string.msg_photo_required)
+                    else showStage(Stage.REVIEW)
+                }
+                Stage.REVIEW -> validateAndSubmitReport(confirm = true)
+                Stage.SEND -> validateAndSubmitReport()
+                Stage.HOME -> Unit
+            }
         }
 
-        // Cierre de sesión
-        binding.btnLogout.setOnClickListener {
-            showLogoutDialog()
+        binding.btnProfile.setOnClickListener {
+            startActivity(Intent(this, com.example.georeport.ui.profile.ProfileActivity::class.java))
         }
+        binding.btnNotifications.setOnClickListener { showNotifications() }
     }
 
     private fun openFilePicker() {
@@ -755,7 +914,7 @@ class HomeActivity : AppCompatActivity() {
         binding.btnUploadFile.isEnabled = enabled
         binding.btnChangePhoto.isEnabled = enabled
         binding.btnRemovePhoto.isEnabled = enabled
-        binding.btnLogout.isEnabled = enabled
+        binding.btnProfile.isEnabled = enabled
     }
 
     private fun clearPhoto(deleteFile: Boolean = true) {
@@ -789,7 +948,8 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
-    private fun validateAndSubmitReport() {
+    /** Valida campos, categoría y evidencia antes de guardar el reporte. */
+    private fun validateAndSubmitReport(confirm: Boolean = false) {
         if (savingReport || photoJob?.isActive == true) return
         // 1. Validación de fotografía
         if (selectedImageUri == null || selectedPhotoPath == null) {
@@ -800,7 +960,7 @@ class HomeActivity : AppCompatActivity() {
 
         // 2. Validación de categoría
         val selectedCategory = binding.actvIncidentCategory.text?.toString()?.trim().orEmpty()
-        if (selectedCategory.isEmpty()) {
+        if (selectedCategory !in incidentCategories) {
             binding.root.showFeedback(getString(R.string.msg_category_required))
             binding.tilIncidentCategory.error = getString(R.string.msg_category_required)
             binding.homeScrollView.smoothScrollTo(0, binding.cardIncidentCategory.top)
@@ -809,6 +969,10 @@ class HomeActivity : AppCompatActivity() {
             binding.tilIncidentCategory.error = null
         }
 
+        if (confirm) {
+            confirmReport()
+            return
+        }
         val description = binding.etDescription.text?.toString()?.trim().orEmpty()
         val point = selectedIncidentPoint
         val address = binding.etLocation.text?.toString()?.trim().orEmpty()
@@ -836,16 +1000,18 @@ class HomeActivity : AppCompatActivity() {
         setStorageBusy(true)
         lifecycleScope.launch {
             try {
-                val saved = withContext(NonCancellable + Dispatchers.IO) {
-                    photoStorage.resolve(report.photoPath) != null && reportStore.save(report)
+                val result = withContext(NonCancellable + Dispatchers.IO) {
+                    if (photoStorage.resolve(report.photoPath) == null) ReportSaveResult.FAILED
+                    else ReportService(userStore, reportStore).createWithResult(report)
                 }
-                if (!saved) {
+                if (result == ReportSaveResult.FAILED) {
                     binding.root.showFeedback(R.string.msg_report_save_error)
                     return@launch
                 }
                 // Detach saved evidence immediately so repeated taps cannot submit it twice.
                 resetForm()
-                showReportSaved(ticketNumber, now, selectedCategory, address, coordinatesText, description)
+                showStage(Stage.HOME)
+                showReportSaved(ticketNumber, now, selectedCategory, address, coordinatesText, description, result)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -859,23 +1025,27 @@ class HomeActivity : AppCompatActivity() {
 
     private fun showReportSaved(
         ticketNumber: Int, now: Date, selectedCategory: String,
-        address: String, coordinatesText: String, description: String
+        address: String, coordinatesText: String, description: String, result: ReportSaveResult
     ) {
         val dateFormat = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
         val dateString = dateFormat.format(now)
 
-        val message = getString(R.string.msg_report_success_desc, ticketNumber) +
+        val synced = result == ReportSaveResult.SYNCED
+        val message = getString(
+            if (synced) R.string.msg_report_success_desc else R.string.msg_report_local_desc, ticketNumber
+        ) +
                 "\n\n• Categoría: $selectedCategory" +
                 "\n• Ubicación: $address$coordinatesText" +
                 "\n• Fecha: $dateString" +
                 (if (description.isNotEmpty()) "\n• Detalle: $description" else "")
 
         MaterialAlertDialogBuilder(this)
-            .setTitle(getString(R.string.msg_report_success_title))
+            .setTitle(if (synced) R.string.msg_report_success_title else R.string.msg_report_local_title)
             .setMessage(message)
-            .setIcon(R.drawable.ic_check_circle)
+            .setIcon(if (synced) R.drawable.ic_check_circle else R.drawable.ic_refresh)
             .setPositiveButton(getString(R.string.dialog_btn_new_report)) { dialog, _ ->
                 resetForm()
+                showStage(Stage.CAPTURE)
                 dialog.dismiss()
             }
             .setNegativeButton(getString(R.string.dialog_btn_ok)) { dialog, _ ->
@@ -914,9 +1084,102 @@ class HomeActivity : AppCompatActivity() {
             .show()
     }
 
+    private var notificationJob: Job? = null
+    private val inboxPrefs by lazy { getSharedPreferences("citizen_inbox", Context.MODE_PRIVATE) }
+    private fun cachedInbox() = runCatching {
+        org.json.JSONArray(inboxPrefs.getString(currentUserEmail, "[]"))
+    }.getOrElse { org.json.JSONArray() }
+
+    private fun updateBadge() {
+        val items = cachedInbox()
+        val count = (0 until items.length()).count { !items.getJSONObject(it).optBoolean("is_read") }
+        binding.notificationBadge.text = count.toString()
+        binding.notificationBadge.visibility = if (count > 0) View.VISIBLE else View.GONE
+        binding.btnNotifications.contentDescription = "Notificaciones: $count sin leer"
+    }
+
+    private suspend fun refreshNotifications(): Boolean {
+        updateBadge()
+        val result = withContext(Dispatchers.IO) {
+            runCatching {
+                com.example.georeport.data.ModerationClient.sessionToken(currentUserEmail)
+                val client = com.example.georeport.data.ModerationClient
+                val pendingPrefix = "read:$currentUserEmail:"
+                inboxPrefs.all.filter { it.key.startsWith(pendingPrefix) && it.value == true }.forEach { (key, _) ->
+                    runCatching { client.readNotification(key.removePrefix(pendingPrefix)) }
+                        .onSuccess { inboxPrefs.edit().remove(key).apply() }
+                }
+                client.inbox().getJSONArray("items")
+            }
+        }
+        result.getOrNull()?.let { remote ->
+            // Conserva lecturas locales pendientes hasta confirmarlas en el servidor.
+            for (i in 0 until remote.length()) {
+                val item = remote.getJSONObject(i)
+                val key = "read:$currentUserEmail:${item.getString("id")}"
+                if (inboxPrefs.getBoolean(key, false)) item.put("is_read", true)
+            }
+            inboxPrefs.edit().putString(currentUserEmail, remote.toString()).apply()
+        }
+        updateBadge()
+        return result.isSuccess
+    }
+
+    private fun showNotifications() {
+        lifecycleScope.launch {
+            val online = refreshNotifications()
+            val items = cachedInbox()
+            val body = android.widget.LinearLayout(this@HomeActivity).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                val pad = (20 * resources.displayMetrics.density).toInt()
+                setPadding(pad, pad, pad, pad)
+            }
+            if (!online || items.length() == 0) body.addView(android.widget.TextView(this@HomeActivity).apply {
+                text = if (!online) "No se pudieron actualizar las notificaciones. Revisa tu conexión y sesión." else "No tienes notificaciones."
+            })
+            for (i in 0 until items.length()) {
+                val item = items.getJSONObject(i)
+                val button = com.google.android.material.button.MaterialButton(this@HomeActivity).apply {
+                    applyGeoSecondaryButton()
+                    gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
+                    text = (if (!item.optBoolean("is_read")) "● " else "") + item.getString("message") + "\n" + item.getString("decided_at").take(10)
+                    setOnClickListener {
+                        item.put("is_read", true)
+                        val key = "read:$currentUserEmail:${item.getString("id")}"
+                        inboxPrefs.edit().putBoolean(key, true).putString(currentUserEmail, items.toString()).apply()
+                        text = item.getString("message") + "\n" + item.getString("decided_at").take(10)
+                        updateBadge()
+                        lifecycleScope.launch(Dispatchers.IO) {
+                            runCatching {
+                                com.example.georeport.data.ModerationClient.sessionToken(currentUserEmail)
+                                com.example.georeport.data.ModerationClient.readNotification(item.getString("id"))
+                            }.onSuccess { inboxPrefs.edit().remove(key).apply() }
+                        }
+                    }
+                }
+                body.addView(button, android.widget.LinearLayout.LayoutParams(-1, -2).apply {
+                    bottomMargin = (8 * resources.displayMetrics.density).toInt()
+                })
+            }
+            MaterialAlertDialogBuilder(this@HomeActivity).setTitle("Notificaciones")
+                .setMessage("Toca un mensaje para marcarlo como leído.")
+                .setView(android.widget.ScrollView(this@HomeActivity).apply { addView(body) })
+                .setPositiveButton("Cerrar", null).show()
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        if (!com.example.georeport.ui.common.SessionNavigation.require(this, com.example.georeport.domain.Role.CIUDADANO)) return
         binding.mapView.onResume()
+        setupUserHeader()
+        notificationJob?.cancel()
+        notificationJob = lifecycleScope.launch {
+            while (true) {
+                refreshNotifications()
+                kotlinx.coroutines.delay(15000)
+            }
+        }
         if (hasLocationPermission()) {
             myLocationOverlay?.enableMyLocation()
         }
@@ -924,13 +1187,9 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        notificationJob?.cancel()
         binding.mapView.onPause()
         myLocationOverlay?.disableMyLocation()
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        binding.mapView.onDetach()
     }
 
     companion object cod {

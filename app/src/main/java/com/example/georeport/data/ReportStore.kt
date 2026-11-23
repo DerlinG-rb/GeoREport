@@ -54,7 +54,7 @@ class ReportStore internal constructor(internal val database: Database) {
     ).use { it.moveToFirst() }
 
     internal class Database(private val context: Context) :
-        SQLiteOpenHelper(context, "georeport_reports.db", null, 3) {
+        SQLiteOpenHelper(context, "georeport_reports.db", null, 4) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL("CREATE TABLE reports (id INTEGER PRIMARY KEY, payload TEXT NOT NULL, photo_path TEXT, report_key TEXT)")
             db.execSQL("CREATE INDEX reports_photo ON reports(photo_path)")
@@ -62,6 +62,7 @@ class ReportStore internal constructor(internal val database: Database) {
             createSharedTables(db)
         }
 
+        /** Migra de forma aditiva preservando reportes, estados e índices históricos. */
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
             if(oldVersion < 2) db.execSQL("ALTER TABLE reports ADD COLUMN report_key TEXT")
             createSharedTables(db)
@@ -103,7 +104,9 @@ class ReportStore internal constructor(internal val database: Database) {
     }
 
     private companion object {
+    /** Crea estructuras compartidas y registro de decisiones remotas sin borrar datos. */
     fun createSharedTables(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS server_decisions (event_id TEXT PRIMARY KEY,report_key TEXT UNIQUE NOT NULL)")
         db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS reports_key ON reports(report_key)")
         db.execSQL("CREATE TABLE IF NOT EXISTS workflow (report_key TEXT PRIMARY KEY,state TEXT NOT NULL,institution TEXT,receipt TEXT,received_at TEXT)")
         db.execSQL("CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY,report_key TEXT,old_state TEXT,new_state TEXT,at INTEGER,actor TEXT,note TEXT)")
@@ -118,6 +121,7 @@ class ReportStore internal constructor(internal val database: Database) {
         })
         indexReport(db, report)
     }
+    /** Actualiza el índice geográfico conservando el flujo existente del reporte. */
     fun indexReport(db: SQLiteDatabase, report: IncidentReport) {
         db.insertWithOnConflict("workflow", null, ContentValues().apply {
             put("report_key", report.id); put("state", "ENVIADO")
@@ -125,11 +129,11 @@ class ReportStore internal constructor(internal val database: Database) {
         val lat = report.latitude ?: return
         val lon = report.longitude ?: return
         if(!com.example.georeport.domain.GeoProjection.validCoordinates(lat, lon)) return
-        db.insertOrThrow("report_locations", null, ContentValues().apply {
+        db.insertWithOnConflict("report_locations", null, ContentValues().apply {
             put("report_key", report.id); put("category", report.category)
             put("latitude", lat); put("longitude", lon); put("created_at", report.createdAt)
             put("confirmed", if(report.locationConfirmed) 1 else 0)
-        })
+        }, SQLiteDatabase.CONFLICT_REPLACE)
     }
     fun IncidentReport.toJson(): JSONObject = JSONObject().apply {
         put("id", id)

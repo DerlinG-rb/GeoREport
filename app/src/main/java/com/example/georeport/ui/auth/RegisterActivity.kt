@@ -1,6 +1,12 @@
 package com.example.georeport.ui.auth
 
 import android.content.Intent
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
+import com.example.georeport.data.ServerException
 import android.os.Bundle
 import com.example.georeport.ui.common.showFeedback
 import androidx.appcompat.app.AppCompatActivity
@@ -20,7 +26,7 @@ class RegisterActivity : AppCompatActivity() {
         binding = ActivityRegisterBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        // Usa el mismo almacenamiento local que consulta la pantalla de inicio de sesión.
+        // El registro se confirma en PostgreSQL mediante la API.
         userStore = UserStore(this)
         fitScreenContent(binding.root)
         setupListeners()
@@ -84,22 +90,30 @@ class RegisterActivity : AppCompatActivity() {
                 binding.tilConfirmPassword.error = getString(R.string.msg_password_mismatch)
                 binding.etConfirmPassword.requestFocus()
             }
-            userStore.isEmailRegistered(email) -> {
-                binding.tilRegisterEmail.error = getString(R.string.msg_email_registered)
-                binding.etRegisterEmail.requestFocus()
-            }
-            // Si los datos son válidos, guarda nombre, teléfono, sal y hash de contraseña.
-            !userStore.register(fullName, email, phone, password) -> {
-                binding.root.showFeedback(getString(R.string.msg_register_save_error))
-            }
             else -> {
-
-                // Devuelve el correo a Login para rellenarlo; registrar no inicia la sesión.
-                setResult(
-                    RESULT_OK,
-                    Intent().putExtra(EXTRA_EMAIL, email.trim().lowercase())
-                )
-                finish()
+                binding.btnRegister.isEnabled = false
+                binding.btnBack.isEnabled = false
+                binding.tvGoToLogin.isEnabled = false
+                lifecycleScope.launch {
+                    try {
+                        withContext(Dispatchers.IO) { userStore.registerServer(fullName, email, phone, password) }
+                        binding.etRegisterPassword.text?.clear()
+                        binding.etConfirmPassword.text?.clear()
+                        setResult(RESULT_OK, Intent().putExtra(EXTRA_EMAIL, email.trim().lowercase()))
+                        finish()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (e is ServerException && e.status == 409) {
+                            binding.tilRegisterEmail.error = e.message
+                            binding.etRegisterEmail.requestFocus()
+                        } else binding.root.showFeedback(e.message ?: "No se pudo conectar con el servidor. Revisa tu conexión")
+                    } finally {
+                        binding.btnRegister.isEnabled = true
+                        binding.btnBack.isEnabled = true
+                        binding.tvGoToLogin.isEnabled = true
+                    }
+                }
             }
         }
     }

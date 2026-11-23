@@ -18,3 +18,6 @@ local.properties
 institution/*.sqlite3*
 .env.demo
 __pycache__/
+
+# Python virtual environment
+.venv/

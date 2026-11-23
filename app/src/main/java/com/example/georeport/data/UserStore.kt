@@ -7,11 +7,13 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 
 /**
- * Almacenamiento local de usuarios y sesión.
+ * Caché local de perfil y sesión. El flujo de la app autentica contra el servidor.
+ * register/login se conservan para herramientas y pruebas del formato local anterior.
  * Las contraseñas nunca se guardan en texto plano: se usa una sal aleatoria
  * y un hash SHA-256 iterado.
  */
 class UserStore(context: Context) {
+    init { ModerationClient.initialize(context) }
 
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -52,6 +54,40 @@ class UserStore(context: Context) {
     fun getUserName(email: String): String? =
         readUsers().optJSONObject(normalize(email))?.optString(KEY_NAME)?.takeIf { it.isNotBlank() }
 
+    fun getSessionPhone(): String = readUsers().optJSONObject(getSessionEmail().orEmpty())?.optString(KEY_PHONE).orEmpty()
+
+    /** Solo conserva una copia del perfil público; la autenticación pertenece al servidor. */
+    fun cacheServerProfile(profile: JSONObject): Boolean {
+        val email = normalize(profile.getString("email"))
+        val role = profile.getString("role")
+        require(role in listOf("CIUDADANO", "ADMINISTRADOR"))
+        val users = readUsers()
+        users.put(email, JSONObject().put(KEY_NAME, profile.optString("name"))
+            .put(KEY_PHONE, profile.optString("phone")).put("role", role).put("server", true))
+        return prefs.edit().putString(KEY_USERS, users.toString()).commit()
+    }
+
+    fun loginServer(email: String, password: String) {
+        val profile = ModerationClient.login(email, password)
+        check(cacheServerProfile(profile)) { "No se pudo guardar el perfil en el dispositivo" }
+        check(prefs.edit().putString(KEY_SESSION, normalize(profile.getString("email"))).commit()) { "No se pudo guardar la sesión" }
+    }
+
+    fun registerServer(name: String, email: String, phone: String, password: String) {
+        ModerationClient.register(name.trim(), normalize(email), phone.trim(), password)
+    }
+
+    fun refreshProfile() {
+        ModerationClient.sessionToken(checkNotNull(getSessionEmail()))
+        check(cacheServerProfile(ModerationClient.profile()))
+    }
+
+    fun updateProfile(name: String, phone: String): Boolean {
+        require(name.trim().isNotEmpty() && AuthValidator.isValidPhone(phone))
+        ModerationClient.sessionToken(checkNotNull(getSessionEmail()))
+        return cacheServerProfile(ModerationClient.updateProfile(name.trim(), phone.trim()))
+    }
+
     fun saveSession(email: String) {
         prefs.edit().putString(KEY_SESSION, normalize(email)).apply()
     }
@@ -68,7 +104,9 @@ class UserStore(context: Context) {
         return email to role
     }
 
+    /** Cierra la sesión local y descarta la credencial remota en memoria. */
     fun clearSession() {
+        ModerationClient.logout()
         prefs.edit().remove(KEY_SESSION).apply()
     }
 

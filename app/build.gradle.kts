@@ -25,7 +25,7 @@ android {
         release {
             buildConfigField("String", "INSTITUTION_URL", "\"" + providers.gradleProperty("institutionReleaseUrl").orElse("https://localhost.invalid").get() + "\"")
             optimization {
-                enable = false
+                enable = true
             }
         }
     }

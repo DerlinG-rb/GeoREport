@@ -5,9 +5,11 @@ import android.content.ContentValues
 import com.example.georeport.domain.*
 
 data class Tracking(val report: IncidentReport, val state: ReportState, val institution: String?, val receipt: String?, val receivedAt: String?)
+enum class ReportSaveResult { FAILED, LOCAL_ONLY, SYNCED }
+
 data class ReportEvent(val from: String, val to: String, val at: Long, val actor: String, val note: String)
 
-/** Local prototype authority. Replace this boundary with server authorization for deployment. */
+/** Conserva el almacenamiento local; las aprobaciones y rechazos se autorizan en el servidor. */
 class ReportService internal constructor(private val users: UserStore, private val store: ReportStore) {
     constructor(context: Context) : this(UserStore(context), ReportStore(context))
     private fun identity() = checkNotNull(users.sessionIdentity()) { "Inicia sesión nuevamente" }
@@ -23,10 +25,18 @@ class ReportService internal constructor(private val users: UserStore, private v
         if (!c.moveToFirst()) Tracking(report, ReportState.ENVIADO, null, null, null)
         else Tracking(report, ReportState.valueOf(c.getString(0)), c.getString(1), c.getString(2), c.getString(3))
     }
-    fun create(report: IncidentReport): Boolean {
+    /** Valida y guarda el reporte local antes de intentar sincronizar sus metadatos. */
+    fun create(report: IncidentReport): Boolean = createWithResult(report) != ReportSaveResult.FAILED
+
+    fun createWithResult(report: IncidentReport): ReportSaveResult {
         val (email, role) = identity()
         check(role == Role.CIUDADANO && report.userEmail == email) { "No autorizado" }
-        return store.save(report)
+        require(IncidentTypes.accepts(report.category)) { "Tipo de incidencia inválido" }
+        if (!store.save(report)) return ReportSaveResult.FAILED
+        // Conserva el reporte en el teléfono si el servidor no confirma sus metadatos.
+        return if (ModerationClient.connected(email) && runCatching { ModerationClient.sync(report) }.isSuccess) {
+            ReportSaveResult.SYNCED
+        } else ReportSaveResult.LOCAL_ONLY
     }
     fun events(id: String): List<ReportEvent> {
         val report = detail(id).report
@@ -35,9 +45,79 @@ class ReportService internal constructor(private val users: UserStore, private v
                 buildList { while(c.moveToNext()) add(ReportEvent(c.getString(0), c.getString(1), c.getLong(2), c.getString(3), c.getString(4))) }
             }
     }
+    /** Delega aprobaciones y rechazos al servidor y replica su decisión durable. */
     fun transition(id: String, next: ReportState, note: String = "") {
         require(next != ReportState.CANALIZADO) { "Utiliza el envío confirmado por la API" }
-        change(id, next, note)
+        if(next in listOf(ReportState.APROBADO, ReportState.RECHAZADO)) {
+            val (email, role) = identity()
+            check(role == Role.ADMINISTRADOR) { "No autorizado" }
+            ModerationClient.sessionToken(email)
+            val old = detail(id)
+            if(old.state != next) ReportPolicy.transition(role, old.state, next, note)
+            ModerationClient.importReport(old.report)
+            applyDecision(id, ModerationClient.decide(id, next.name, note))
+        } else change(id, next, note)
+    }
+    /** Conecta la identidad local con la cuenta provisionada y sincroniza los reportes de su autor. */
+    fun connectServer(token: String) {
+        val (email, role) = identity()
+        ModerationClient.connect(token, email, role.name)
+        synchronize()
+    }
+    /** Reintenta metadatos locales; repetir la sincronización no genera decisiones ni correos. */
+    fun synchronize() {
+        val (email, role) = identity()
+        if(role == Role.CIUDADANO && ModerationClient.connected(email)) {
+            store.getAll().filter { it.userEmail == email }.forEach { ModerationClient.sync(it) }
+        } else if (role == Role.ADMINISTRADOR) {
+            ModerationClient.sessionToken(email)
+            store.getAll().forEach { ModerationClient.importReport(it) }
+        }
+    }
+    /** Consulta el servidor y recupera decisiones confirmadas cuya respuesta se perdió. */
+    fun notification(id: String): org.json.JSONObject {
+        val (email, role) = identity()
+        detail(id)
+        ModerationClient.sessionToken(email)
+        if (role == Role.ADMINISTRADOR) ModerationClient.importReport(detail(id).report)
+        val result = ModerationClient.status(id)
+        if(role == Role.ADMINISTRADOR && result.has("id")) applyDecision(id, result)
+        return result
+    }
+    /** Reintenta únicamente el evento fallido autorizado por el servidor. */
+    fun retryNotification(id: String): org.json.JSONObject {
+        val (email, role) = identity()
+        check(role == Role.ADMINISTRADOR) { "No autorizado" }
+        ModerationClient.sessionToken(email)
+        detail(id)
+        return ModerationClient.retry(id)
+    }
+    /** Replica una decisión durable una sola vez, preservando su fecha, motivo y administrador originales. */
+    private fun applyDecision(id: String, result: org.json.JSONObject) {
+        check(identity().second == Role.ADMINISTRADOR) { "No autorizado" }
+        val event = result.getString("id")
+        val next = ReportState.valueOf(result.getString("state"))
+        require(next in listOf(ReportState.APROBADO, ReportState.RECHAZADO))
+        val db = store.database.writableDatabase
+        db.beginTransaction()
+        try {
+            val exists = db.rawQuery("SELECT 1 FROM server_decisions WHERE event_id=?", arrayOf(event)).use { it.moveToFirst() }
+            if(!exists) {
+                val old = detail(id)
+                // Los estados posteriores (canalizado/resuelto) no retroceden al reconciliar.
+                if(old.state in listOf(ReportState.ENVIADO, ReportState.EN_VALIDACION)) {
+                    db.execSQL("UPDATE workflow SET state=? WHERE report_key=?", arrayOf(next.name, id))
+                    db.insertOrThrow("events", null, ContentValues().apply {
+                        put("report_key", id); put("old_state", old.state.name); put("new_state", next.name)
+                        val stamp = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+                        put("at", stamp.parse(result.getString("decided_at").take(19))!!.time)
+                        put("actor", result.getString("admin_id")); put("note", result.getString("reason"))
+                    })
+                }
+                db.insertOrThrow("server_decisions", null, ContentValues().apply { put("event_id", event); put("report_key", id) })
+            }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
     }
     private fun change(id: String, next: ReportState, note: String, institution: String? = null, receipt: String? = null, receivedAt: String? = null) {
         val db = store.database.writableDatabase
@@ -61,6 +141,11 @@ class ReportService internal constructor(private val users: UserStore, private v
     fun institutions(client: InstitutionGateway): List<Institution> {
         check(identity().second == Role.ADMINISTRADOR) { "No autorizado" }
         return client.institutions()
+    }
+    fun institutionClient(context: Context): InstitutionClient {
+        val (email, role) = identity()
+        check(role == Role.ADMINISTRADOR) { "No autorizado" }
+        return InstitutionClient(context, ModerationClient.sessionToken(email))
     }
     fun send(id: String, institution: Institution, client: InstitutionGateway) = synchronized(sendLock) {
         check(identity().second == Role.ADMINISTRADOR) { "No autorizado" }
@@ -97,6 +182,8 @@ class ReportService internal constructor(private val users: UserStore, private v
         identity()
         return NearbySource(store).nearby(latitude, longitude, radius)
     }
+    /** Devuelve únicamente información pública para elegir manualmente sin sensores ni GPS. */
+    fun sharedIncidents(): List<PublicIncident> { identity(); return NearbySource(store).available() }
     fun sharedDetail(id: String): PublicIncident {
         identity()
         return NearbySource(store).detail(id)

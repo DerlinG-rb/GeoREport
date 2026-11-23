@@ -3,19 +3,19 @@
     <string name="app_tagline">Reporte Ciudadano de Incidentes</string>
 
     <!-- Login Screen Strings -->
-    <string name="login_title">Bienvenido</string>
+    <string name="login_title">Iniciar sesión</string>
     <string name="login_subtitle">Inicia sesión para reportar y dar seguimiento a incidentes en tu comunidad</string>
     <string name="email_label">Correo electrónico</string>
     <string name="email_hint">correo@ejemplo.com</string>
     <string name="password_label">Contraseña</string>
     <string name="password_hint">Ingresa tu contraseña</string>
     <string name="forgot_password">¿Olvidaste tu contraseña?</string>
-    <string name="btn_login">Iniciar Sesión</string>
+    <string name="btn_login">Ingresar</string>
     <string name="no_account_question">¿No tienes una cuenta?</string>
     <string name="action_register">Regístrate aquí</string>
 
     <!-- Register Screen Strings -->
-    <string name="register_title">Crear Cuenta</string>
+    <string name="register_title">Crear cuenta</string>
     <string name="register_subtitle">Únete a la red ciudadana para reportar incidentes en tiempo real</string>
     <string name="full_name_label">Nombre completo</string>
     <string name="full_name_hint">Ej. Carlos Mendoza</string>
@@ -45,14 +45,14 @@
     <string name="section_category_title">Tipo de Incidencia</string>
     <string name="section_category_subtitle">Clasifica el problema para dirigirlo al departamento adecuado</string>
     <string name="category_dropdown_label">Selecciona el tipo de incidencia *</string>
-    <string name="category_pothole">Bache / Vía en mal estado</string>
-    <string name="category_lighting">Falla de alumbrado público</string>
-    <string name="category_garbage">Basura / Escombros acumulados</string>
-    <string name="category_water_leak">Fuga de agua / Alcantarillado</string>
-    <string name="category_fallen_tree">Árbol / Rama con riesgo de caída</string>
-    <string name="category_traffic_sign">Semáforo o señalización averiada</string>
-    <string name="category_electrical_hazard">Cableado / Poste con riesgo eléctrico</string>
-    <string name="category_other">Otro tipo de incidencia urbana</string>
+    <string name="category_pothole">Baches y daños en la calzada</string>
+    <string name="category_lighting">Alumbrado público averiado</string>
+    <string name="category_garbage">Basura acumulada</string>
+    <string name="category_water_leak">Fugas de agua</string>
+    <string name="category_fallen_tree">Árboles caídos o ramas peligrosas</string>
+    <string name="category_traffic_sign">Señalización vial dañada</string>
+    <string name="category_electrical_hazard">Cables caídos o postes dañados</string>
+    <string name="category_other">Otros</string>
 
     <string name="chip_pothole">Baches</string>
     <string name="chip_lighting">Alumbrado</string>
@@ -84,8 +84,10 @@
     <!-- Feedback messages -->
     <string name="msg_photo_required">Por favor toma o sube una foto de la incidencia antes de continuar</string>
     <string name="msg_category_required">Por favor selecciona el tipo de incidencia</string>
-    <string name="msg_report_success_title">¡Incidencia Reportada!</string>
-    <string name="msg_report_success_desc">Tu reporte ha sido registrado exitosamente con el código #GEO-%1$05d.\n\nEl departamento municipal ha sido notificado para su pronta atención.</string>
+    <string name="msg_report_success_title">Reporte registrado</string>
+    <string name="msg_report_success_desc">La referencia GR-%1$05d quedó registrada en el servidor para revisión.</string>
+    <string name="msg_report_local_title">Pendiente de sincronización</string>
+    <string name="msg_report_local_desc">Guardamos el reporte GR-%1$05d en este teléfono. Puedes reintentar desde Mis reportes, en Sincronizar reportes.</string>
     <string name="dialog_btn_ok">Entendido</string>
     <string name="dialog_btn_new_report">Nuevo reporte</string>
     <string name="msg_camera_permission_required">Se requiere conceder permiso de cámara para tomar fotos</string>
@@ -115,4 +117,19 @@
     <string name="dialog_btn_logout">Cerrar sesión</string>
     <string name="msg_picker_unavailable">No hay una aplicación disponible para seleccionar imágenes.</string>
     <string name="osm_attribution">© OpenStreetMap contributors</string>
+    <string name="profile_open">Abrir mi perfil</string>
+    <string name="profile_user">Usuario</string>
+    <string name="profile_open_named">Abrir el perfil de %1$s</string>
+    <string name="profile_title">Mi perfil</string>
+    <string name="profile_details">Datos personales</string>
+    <string name="profile_description">Actualiza tu nombre y número de contacto.</string>
+    <string name="profile_name">Nombre</string>
+    <string name="profile_phone">Celular</string>
+    <string name="profile_email">Correo electrónico</string>
+    <string name="profile_email_hint">El correo de tu cuenta no se puede cambiar.</string>
+    <string name="profile_save">Guardar cambios</string>
+    <string name="navigate_back">Volver</string>
+    <string name="notifications_title">Notificaciones</string>
+    <string name="map_gps_available">GPS disponible</string>
+    <string name="map_location">Mapa de ubicación</string>
 </resources>

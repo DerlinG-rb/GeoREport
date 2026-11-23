@@ -1,32 +1,40 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Brand / Emergency Reporting Palette -->
-    <color name="primary_blue">#0369A1</color>
-    <color name="primary_dark">#0C4A6E</color>
-    <color name="primary_light">#E0F2FE</color>
+    <color name="primary_blue">#00857D</color>
+    <color name="primary_dark">#00756F</color>
+    <color name="primary_light">#DDF3F0</color>
     <color name="accent_orange">#B84A00</color>
-    <color name="accent_red">#D32F2F</color>
+    <color name="accent_red">#B91C1C</color>
 
     <!-- Neutral Palette -->
-    <color name="bg_light">#F8FAFC</color>
+    <color name="bg_light">#FFFFFF</color>
     <color name="surface_card">#FFFFFF</color>
-    <color name="text_primary">#0F172A</color>
-    <color name="text_secondary">#475569</color>
-    <color name="stroke_light">#E2E8F0</color>
+    <color name="text_primary">#102B46</color>
+    <color name="text_secondary">#526170</color>
+    <color name="stroke_light">#D8E0E6</color>
 
     <!-- Standard Colors -->
     <color name="white">#FFFFFFFF</color>
     <color name="black">#FF000000</color>
 
     <!-- Functional Colors -->
-    <color name="success_green">#2E7D32</color>
-    <color name="success_light">#E8F5E9</color>
-    <color name="photo_border_dashed">#90CAF9</color>
+    <color name="success_green">#166534</color>
+    <color name="success_light">#DCFCE7</color>
+    <color name="photo_border_dashed">#758493</color>
 
     <!-- Theme Compatibility -->
-    <color name="purple_200">#90CAF9</color>
-    <color name="purple_500">#0369A1</color>
-    <color name="purple_700">#0C4A6E</color>
+    <color name="purple_200">#90B9B7</color>
+    <color name="purple_500">#007D7A</color>
+    <color name="purple_700">#005B58</color>
     <color name="teal_200">#80DEEA</color>
     <color name="teal_700">#00838F</color>
+    <color name="mock_panel">#F5F7F9</color>
+    <color name="mock_warning">#FEF3C7</color>
+    <color name="input_border">#758493</color>
+    <color name="status_blue">#E0F2FE</color>
+    <color name="status_on_blue">#075985</color>
+    <color name="status_red">#FEE2E2</color>
+    <color name="status_on_warning">#92400E</color>
+    <color name="nav_divider">#D8E0E6</color>
 </resources>

@@ -20,6 +20,7 @@ import androidx.lifecycle.lifecycleScope
 import com.example.georeport.R
 import com.example.georeport.data.*
 import com.example.georeport.domain.GeoProjection
+import com.example.georeport.domain.IncidentTypes
 import com.example.georeport.ui.common.*
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -31,7 +32,7 @@ import java.text.DateFormat
 import java.util.Date
 import kotlin.math.*
 
-class NearbyActivity : AppCompatActivity(), SensorEventListener, LocationListener {
+class NearbyActivity : AppCompatActivity(), SensorEventListener, LocationListener, android.hardware.display.DisplayManager.DisplayListener {
     private val service by lazy { ReportService(this) }
     private lateinit var sensors: SensorManager
     private lateinit var locations: LocationManager
@@ -40,6 +41,8 @@ class NearbyActivity : AppCompatActivity(), SensorEventListener, LocationListene
     private lateinit var status: TextView
     private lateinit var dataStatus: TextView
     private lateinit var list: LinearLayout
+    private lateinit var selected: MaterialButton
+    private var selectedId: String? = null
     private var active = false
     private var permissionRequested = false
     private var radius = 500
@@ -56,6 +59,7 @@ class NearbyActivity : AppCompatActivity(), SensorEventListener, LocationListene
     private var queryGeneration = 0
     private var ticker: Job? = null
     private var rows = emptyList<NearbyIncident>()
+    private var manualRows = emptyList<NearbyIncident>()
     private var quaternion: FloatArray? = null
     private var reliable = false
     private var sensorAvailable = false
@@ -66,6 +70,7 @@ class NearbyActivity : AppCompatActivity(), SensorEventListener, LocationListene
     private var focalY = 1.0
     private var approximateFov = true
     private var lastDisplayRotation = -1
+    private var activeCameraId: String? = null
     private var sensorOrientation = 90
     private var previewWidth = 640
     private var previewHeight = 480
@@ -74,6 +79,7 @@ class NearbyActivity : AppCompatActivity(), SensorEventListener, LocationListene
         if(active) startResources()
     }
 
+    /** Construye la pantalla y restaura el estado de presentación. */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         radius = savedInstanceState?.getInt("radius", 500)?.takeIf { it in listOf(100,500,1000) } ?: 500
@@ -83,96 +89,140 @@ class NearbyActivity : AppCompatActivity(), SensorEventListener, LocationListene
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(ContextCompat.getColor(this@NearbyActivity, R.color.bg_light))
-            setPadding(dp(24), dp(16), dp(24), dp(16))
         }
-        fun label(value: String) = TextView(this).apply { text = value; applyGeoText(); root.addView(this) }
-        fun button(value: String, action: () -> Unit) = MaterialButton(this).apply {
-            applyGeoSecondaryButton(); text = value; root.addView(this, LinearLayout.LayoutParams(-1,-2))
-            setOnClickListener { action() }
-        }
+        val brand = brandRow()
+        root.addView(brand)
         root.addView(MaterialToolbar(this).apply {
-            title = "Cerca de ti"
-            subtitle = "Incidencias en realidad aumentada"
+            title = "Incidencias cercanas"
             setNavigationIcon(R.drawable.ic_arrow_back)
             navigationContentDescription = "Volver"
             setNavigationOnClickListener { finish() }
+            menu.add("Ayuda").setIcon(android.R.drawable.ic_menu_help).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+            menu.add("Selección manual").setIcon(R.drawable.ic_category).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
+            menu.add("Permisos")
+            menu.add("Ubicación")
+            setOnMenuItemClickListener {
+                when (it.title.toString()) {
+                    "Ayuda" -> MaterialAlertDialogBuilder(this@NearbyActivity).setTitle("Explorar")
+                        .setMessage("Asociación geográfica de reportes autorizados de esta instalación, no reconocimiento visual. Rumbo y distancia aproximados; no se conoce la altura del incidente. Apunta al entorno y toca un marcador. Los marcadores agrupados permiten elegir. Con ubicación u orientación imprecisas usa la selección manual.")
+                        .setPositiveButton("Entendido", null).show()
+                    "Selección manual" -> manualSelection()
+                    "Permisos" -> MaterialAlertDialogBuilder(this@NearbyActivity).setTitle("Permisos")
+                        .setPositiveButton("Solicitar") { _, _ -> requestPermissions() }
+                        .setNeutralButton("Ajustes") { _, _ -> startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$packageName"))) }
+                        .setNegativeButton("Cerrar", null).show()
+                    "Ubicación" -> startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                }; true
+            }
         }, LinearLayout.LayoutParams(-1, -2))
-        label("Apunta hacia tu entorno para consultar incidencias aprobadas. Toca un marcador para ver su descripción, fecha y estado.")
-        label("La cámara no detecta problemas: muestra reportes registrados. Dirección y distancia aproximadas.")
-        val frame = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        val frame = FrameLayout(this).apply {
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.BLACK)
+                cornerRadius = dp(14).toFloat()
+            }
+            clipToOutline = true
+        }
         texture = TextureView(this); overlay = Markers()
         frame.addView(texture, FrameLayout.LayoutParams(-1,-1)); frame.addView(overlay, FrameLayout.LayoutParams(-1,-1))
-        root.addView(frame, LinearLayout.LayoutParams(-1, dp(if (resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) 240 else 320)))
-        status = label("Buscando ubicación…")
-        dataStatus = label("Esperando una ubicación válida para consultar")
-        dataStatus.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        label("Radio de búsqueda")
-        val distances = listOf(100,500,1000)
-        val selector = ChipGroup(this).apply { isSingleSelection = true; isSelectionRequired = true }
-        distances.forEach { meters ->
+        val notices = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(4), dp(12), dp(4))
+            setBackgroundColor(ContextCompat.getColor(this@NearbyActivity, R.color.primary_light))
+        }
+        status = TextView(this).apply { applyGeoText(14f); text = "Buscando ubicación…"; notices.addView(this) }
+        dataStatus = TextView(this).apply { applyGeoText(14f); notices.addView(this); accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+        root.addView(notices, LinearLayout.LayoutParams(-1, -2).apply { marginStart = dp(12); marginEnd = dp(12) })
+        val controls = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+        val selector = ChipGroup(this).apply { isSingleSelection = true; isSelectionRequired = true; isSingleLine = true }
+        listOf(100,500,1000).forEach { meters ->
             selector.addView(Chip(this).apply {
-                id = View.generateViewId(); text = "$meters m"
-                contentDescription = "Buscar en un radio de $meters metros"
-                isCheckable = true; setEnsureMinTouchTargetSize(true)
-                isChecked = radius == meters
+                id = View.generateViewId(); text = "$meters m"; isCheckable = true; isChecked = radius == meters
+                setEnsureMinTouchTargetSize(true)
                 setOnCheckedChangeListener { _, checked ->
                     if (checked && radius != meters) { radius = meters; clearResults(); refresh() }
                 }
             })
         }
-        root.addView(selector)
-        button("Actualizar / Reintentar") { startResources(); refresh() }
-        button("Conceder permisos") { requestPermissions() }
-        button("Ajustes de ubicación") { startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
-        button("Ajustes de permisos de la aplicación") {
-            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$packageName")))
+        controls.addView(HorizontalScrollView(this).apply { addView(selector) }, LinearLayout.LayoutParams(0,-2,1f))
+        controls.addView(androidx.appcompat.widget.AppCompatImageButton(this).apply {
+            contentDescription = "Actualizar"
+            setImageResource(R.drawable.ic_refresh)
+            imageTintList = android.content.res.ColorStateList.valueOf(ContextCompat.getColor(this@NearbyActivity, R.color.primary_blue))
+            val background = android.util.TypedValue()
+            theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, background, true)
+            setBackgroundResource(background.resourceId)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            setOnClickListener { startResources(); refresh() }
+        }, LinearLayout.LayoutParams(dp(48),dp(48)))
+        root.addView(controls)
+        root.addView(frame, LinearLayout.LayoutParams(-1, 0, 1f).apply { marginStart = dp(12); marginEnd = dp(12) })
+        selected = MaterialButton(this).apply {
+            text = "Seleccionar incidencia"; maxLines = 3
+            setIconResource(R.drawable.ic_location)
+            setOnClickListener { selectedId?.let { summary(it) } ?: manualSelection() }
         }
-        button("Volver") { finish() }
-        label("Se muestran hasta 20 incidencias autorizadas de esta instalación, ordenadas por cercanía. No se consultan otros dispositivos.")
-        label("Lista de incidencias cercanas · mismos datos que los marcadores").applyGeoText(20f)
-        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(list, LinearLayout.LayoutParams(-1,-2))
-        val scroll = ScrollView(this).apply { setBackgroundColor(ContextCompat.getColor(this@NearbyActivity, R.color.bg_light)); addView(root) }
-        setContentView(scroll); fitScreenContent(scroll)
+        root.addView(selected, LinearLayout.LayoutParams(-1,-2).apply {
+            marginStart = dp(16); marginEnd = dp(16); bottomMargin = dp(8)
+        })
+        list = LinearLayout(this) // Contenedor de compatibilidad; la lista se abre bajo demanda.
+        setContentView(root)
+        fitScreenContent(root) { window ->
+            brand.visibility = if (window.heightDp < 440) View.GONE else View.VISIBLE
+        }
         texture.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+            /** Abre la cámara cuando existe una superficie visible. */
             override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) { if(active) openCamera() }
+            /** Recalcula la transformación al cambiar el tamaño disponible. */
             override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) { transformPreview() }
+            /** Cierra la cámara antes de liberar la superficie. */
             override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean { closeCamera(); return true }
+            /** Recibe cuadros sin iniciar consultas ni operaciones de disco. */
             override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
         }
     }
+    /** Conserva la selección y los filtros al recrear la pantalla. */
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState); outState.putInt("radius", radius); outState.putBoolean("permissions", permissionRequested)
     }
+    /** Reanuda los recursos después de comprobar la sesión. */
     override fun onResume() {
         super.onResume()
         if(!SessionNavigation.require(this)) return
         active = true
+        (getSystemService(DISPLAY_SERVICE) as android.hardware.display.DisplayManager).registerDisplayListener(this, Handler(mainLooper))
         startResources()
         if(!permissionRequested) { permissionRequested = true; requestPermissions() }
         ticker = lifecycleScope.launch {
             while(isActive) {
+                if(lastDisplayRotation != rotation()) { lastDisplayRotation = rotation(); transformPreview() }
                 updateStatus()
-                if(goodPosition() == null) {
-                    if(rows.isNotEmpty() || queryJob?.isActive == true) clearResults()
+                if(queryPosition() == null) {
+                    overlay.invalidate()
                     lastQueryPosition = null
-                    dataStatus.text = "Esperando una ubicación válida para consultar"
+                    dataStatus.text = "Selección manual disponible"
                 } else if(queryJob?.isActive != true && SystemClock.elapsedRealtime() - queriedAt >= 30_000L) refresh()
                 delay(1000)
             }
         }
     }
+    /** Libera cámara, sensores y consultas al ocultar la pantalla. */
     override fun onPause() {
+        (getSystemService(DISPLAY_SERVICE) as android.hardware.display.DisplayManager).unregisterDisplayListener(this)
         active = false; ticker?.cancel(); queryGeneration++; queryJob?.cancel()
         sensors.unregisterListener(this); locations.removeUpdates(this); closeCamera()
         position = null; lastQueryPosition = null; quaternion = null; orientationAt = 0L; reliable = false
-        clearResults()
+        clearResults(); manualRows = emptyList()
         super.onPause()
     }
+    /** Solicita cámara y ubicación sin impedir la selección manual. */
     private fun requestPermissions() {
         permissions.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
     }
+    /** Consulta si el sistema concedió el permiso solicitado. */
     private fun granted(permission: String) = ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+    /** Activa sensores, ubicación y cámara según capacidades y permisos. */
     @SuppressLint("MissingPermission")
     private fun startResources() {
         if(!active) return
@@ -195,117 +245,146 @@ class NearbyActivity : AppCompatActivity(), SensorEventListener, LocationListene
         else { closeCamera(); cameraMessage = "Sin permiso de cámara. La lista sigue disponible con ubicación válida." }
         updateStatus()
     }
+    /** Actualiza la ubicación y renueva las incidencias al desplazarse. */
     override fun onLocationChanged(location: Location) {
         if(!active || !GeoProjection.validCoordinates(location.latitude, location.longitude)) return
         val previous = position
         if(previous == null || location.elapsedRealtimeNanos >= previous.elapsedRealtimeNanos) position = Location(location)
         locationMessage = null
-        val here = goodPosition()
+        val here = queryPosition()
         if(here != null) {
             val anchor = lastQueryPosition
             if(anchor == null || here.distanceTo(anchor) >= 25f) refresh()
             else showList()
-        } else { clearResults(); lastQueryPosition = null }
+        } else { lastQueryPosition = null }
         updateStatus()
     }
+    /** Conserva la selección manual cuando se desactiva un proveedor. */
     override fun onProviderDisabled(provider: String) {
-        position = null; lastQueryPosition = null; clearResults(); startResources()
+        lastQueryPosition = null; startResources()
     }
+    /** Reanuda las solicitudes al activarse un proveedor de ubicación. */
     override fun onProviderEnabled(provider: String) { startResources() }
+    /** Mantiene compatibilidad con el callback antiguo de ubicación. */
     @Deprecated("Legacy callback") override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
     private fun goodPosition(): Location? = position?.takeIf {
         it.hasAccuracy() && it.accuracy.isFinite() && it.accuracy in 0f..50f &&
             (SystemClock.elapsedRealtimeNanos() - it.elapsedRealtimeNanos) in 0..60_000_000_000L
     }
+    /** Presenta avisos breves y oculta marcadores cuando la precisión es insuficiente. */
     private fun updateStatus() {
         val here = goodPosition()
-        status.text = listOfNotNull(
-            locationMessage ?: when {
-                position == null -> "Buscando ubicación real…"
-                SystemClock.elapsedRealtimeNanos() - position!!.elapsedRealtimeNanos !in 0..60_000_000_000L -> "Ubicación antigua. Esperando una lectura de menos de 60 segundos."
-                here == null -> "Precisión insuficiente. Se necesita un error estimado de 50 m o menos; intenta al aire libre."
-                else -> "Precisión GPS aproximada: ±${here.accuracy.toInt()} m"
-            },
-            when {
-                !sensorAvailable -> "Sin sensor de orientación compatible: utiliza la lista."
-                !reliable || SystemClock.elapsedRealtimeNanos() - orientationAt !in 0..2_000_000_000L -> "Orientación no disponible o imprecisa: aleja imanes y calibra el teléfono. Lista disponible."
-                else -> "Gira el teléfono para explorar."
-            },
-            if(!previewReady) cameraMessage else if(approximateFov) "Cámara activa · campo de visión aproximado (sin calibración disponible)." else "Cámara activa · proyección aproximada según la óptica disponible."
-        ).joinToString("\n")
+        status.text = when {
+            !granted(Manifest.permission.CAMERA) -> "Permiso de cámara necesario"
+            here == null -> "Ubicación imprecisa"
+            !sensorAvailable || !reliable || SystemClock.elapsedRealtimeNanos() - orientationAt !in 0..2_000_000_000L -> "Orientación imprecisa · selección manual"
+            !previewReady -> "Cámara no disponible · selección manual"
+            approximateFov -> "Campo de visión aproximado"
+            else -> ""
+        }
+        status.visibility = if(status.text.isEmpty()) View.GONE else View.VISIBLE
         overlay.invalidate()
     }
+    /** Cancela consultas anteriores y limpia selecciones que ya no son válidas. */
     private fun clearResults() {
         queryGeneration++; queryJob?.cancel(); rows = emptyList(); updatedLabel = null
         if(::list.isInitialized) list.removeAllViews()
+        selectedId = null
+        if(::selected.isInitialized) selected.text = "Seleccionar incidencia"
         if(::overlay.isInitialized) overlay.invalidate()
     }
+    /** Carga los datos fuera del hilo principal y descarta respuestas obsoletas. */
     private fun refresh() {
         if(!active) return
-        val here = goodPosition() ?: run { clearResults(); dataStatus.text = "Esperando una ubicación válida para consultar"; return }
+        val here = queryPosition() ?: run { dataStatus.text = "Ubicación imprecisa · selección manual"; return }
+        val previousSelection = selectedId
         clearResults()
         val version = ++queryGeneration
         val requestedRadius = radius
         lastQueryPosition = Location(here)
-        dataStatus.text = "Consultando reportes reales…"
+        dataStatus.text = "Actualizando…"
         queryJob = lifecycleScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) { service.nearby(here.latitude, here.longitude, requestedRadius) }
-                if(!active || version != queryGeneration || goodPosition() == null) return@launch
-                rows = result; queriedAt = SystemClock.elapsedRealtime()
+                if(!active || version != queryGeneration || queryPosition() == null) return@launch
+                rows = result; selectedId = previousSelection?.takeIf { id -> result.any { it.incident.id == id } }; queriedAt = SystemClock.elapsedRealtime()
                 updatedLabel = DateFormat.getTimeInstance().format(Date())
-                dataStatus.text = if(result.isEmpty()) "No hay incidencias disponibles cerca de tu ubicación"
-                    else "${result.size} incidencias · consulta local actualizada: ${DateFormat.getTimeInstance().format(Date())}"
+                dataStatus.text = if(result.isEmpty()) "Sin incidencias cercanas"
+                    else "${result.size} incidencias"
                 showList(); overlay.invalidate()
             } catch(e: CancellationException) { throw e }
             catch(e: Exception) {
                 if(version != queryGeneration) return@launch
                 rows = emptyList(); updatedLabel = null; list.removeAllViews(); overlay.invalidate()
                 queriedAt = SystemClock.elapsedRealtime()
-                dataStatus.text = "Error al consultar incidencias: ${e.message ?: "almacenamiento no disponible"}. Pulsa Actualizar / Reintentar."
+                dataStatus.text = "No se pudo cargar · Actualizar"
             }
         }
     }
+    /** Recalcula distancias desde la última ubicación para la selección manual. */
     private fun visibleRows(): List<NearbyIncident> {
-        val here = goodPosition() ?: return emptyList()
+        val here = position ?: return rows
         return rows.map { NearbyIncident(it.incident, GeoProjection.relative(here.latitude,here.longitude,it.incident.latitude,it.incident.longitude)) }
-            .filter { it.position.distance <= radius }.sortedBy { it.position.distance }.take(20)
+            .filter { it.position.distance <= radius }.sortedBy { it.position.distance }
     }
-    private fun distance(meters: Double) = if(meters >= 1000) String.format(java.util.Locale.getDefault(), "Aprox. %.1f km", meters/1000) else "Aprox. ${meters.roundToInt()} m"
+    /** Formatea una distancia aproximada o indica que no está disponible. */
+    private fun distance(meters: Double) = if(!meters.isFinite()) "Distancia no disponible" else if(meters >= 1000) String.format(java.util.Locale.getDefault(), "Aprox. %.1f km", meters/1000) else "Aprox. ${meters.roundToInt()} m"
+    /** Traduce el estado público para mostrarlo en la ficha. */
     private fun state(value: String) = if(value == "APROBADO") "Aprobado" else "Canalizado"
-    private fun showList() {
-        list.removeAllViews()
-        val visible = visibleRows()
-        updatedLabel?.let { at ->
-            dataStatus.text = if(visible.isEmpty()) "No hay incidencias disponibles cerca de tu ubicación"
-                else "${visible.size} incidencias · consulta local actualizada: $at"
-        }
-        visible.forEach { row ->
-            list.addView(MaterialButton(this).apply {
-                applyGeoSecondaryButton(); layoutParams = LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(8) }
-                text = "${row.incident.category} · ${distance(row.position.distance)} · ${state(row.incident.state)}"
-                setIconResource(R.drawable.ic_location)
-                setOnClickListener { summary(row.incident.id) }
-            })
-        }
+    /** Acepta una ubicación reciente aproximada para la lista, nunca para los marcadores. */
+    private fun queryPosition(): Location? = position?.takeIf {
+        it.hasAccuracy() && it.accuracy in 0f..500f &&
+            SystemClock.elapsedRealtimeNanos() - it.elapsedRealtimeNanos in 0..60_000_000_000L
     }
+    /** Actualiza la ficha sin seleccionar automáticamente reportes fuera del encuadre. */
+    private fun showList() {
+        selectedId?.let { id -> rows.firstOrNull { it.incident.id == id }?.let { selectIncident(id) } }
+    }
+    /** Permite elegir reportes incluso cuando falta orientación o la ubicación está desactualizada. */
+    private fun manualSelection(candidates: List<NearbyIncident> = visibleRows()) {
+        if(candidates.isEmpty()) {
+            lifecycleScope.launch {
+                try {
+                    val available = withContext(Dispatchers.IO) { service.sharedIncidents() }
+                    if(!active) return@launch
+                    manualRows = available.map { NearbyIncident(it, GeoProjection.Position(Double.NaN, Double.NaN)) }
+                    if(manualRows.isEmpty()) dataStatus.text = "Sin incidencias cercanas" else manualSelection(manualRows)
+                } catch(e: CancellationException) { throw e }
+                catch(e: Exception) { dataStatus.text = "No se pudo cargar · Actualizar" }
+            }
+            return
+        }
+        MaterialAlertDialogBuilder(this).setTitle("Seleccionar incidencia")
+            .setItems(candidates.map { "${IncidentTypes.icon(it.incident.category)} ${it.incident.category} · ${distance(it.position.distance)}" }.toTypedArray()) { _, index ->
+                selectIncident(candidates[index].incident.id)
+            }.setNegativeButton("Cerrar", null).show()
+    }
+    /** Muestra tipo, distancia y estado de la selección; el toque abre su detalle público. */
+    private fun selectIncident(id: String) {
+        val row = (visibleRows() + manualRows).firstOrNull { it.incident.id == id } ?: return
+        selectedId = id
+        selected.setIconResource(incidentIcon(row.incident.category))
+        selected.text = "${row.incident.category} · ${distance(row.position.distance)}\n${state(row.incident.state)} · Ver detalle" + if(goodPosition() == null) " · Ubicación imprecisa" else ""
+    }
+    /** Consulta el detalle público vigente de la incidencia seleccionada. */
     private fun summary(id: String) {
         lifecycleScope.launch {
             try {
                 val incident = withContext(Dispatchers.IO) { service.sharedDetail(id) }
                 if(!active) return@launch
-                val here = goodPosition() ?: run { dataStatus.text = "Ubicación no disponible; actualiza antes de abrir el detalle"; return@launch }
-                val d = GeoProjection.relative(here.latitude,here.longitude,incident.latitude,incident.longitude).distance
-                if(d > radius) { refresh(); return@launch }
+                val here = position
+                val d = here?.let { GeoProjection.relative(it.latitude,it.longitude,incident.latitude,incident.longitude).distance }
+
                 val dialog = MaterialAlertDialogBuilder(this@NearbyActivity).setTitle(incident.category)
-                    .setMessage("${incident.description}\n\nFecha: ${DateFormat.getDateTimeInstance().format(Date(incident.createdAt))}\nEstado actual: ${state(incident.state)} · ${distance(d)}\n\n" +
+                    .setMessage("${incident.description}\n\nFecha: ${DateFormat.getDateTimeInstance().format(Date(incident.createdAt))}\nEstado actual: ${state(incident.state)} · ${d?.let { distance(it) } ?: "Distancia no disponible"}\n\n" +
                         if(incident.locationConfirmed) "Punto confirmado en el mapa; dirección y distancia aproximadas." else "Ubicación aproximada: GPS del teléfono o registro histórico sin confirmación del punto del incidente.")
                     .setPositiveButton("Cerrar", null)
                 dialog.show()
             } catch(e: CancellationException) { throw e }
-            catch(e: Exception) { clearResults(); dataStatus.text = "No se puede abrir la incidencia: ${e.message}. Pulsa Actualizar / Reintentar." }
+            catch(e: Exception) { clearResults(); dataStatus.text = "Incidencia no disponible · Actualizar" }
         }
     }
+    /** Suaviza cuaterniones y proyecta orientación sin acceder a disco ni red. */
     override fun onSensorChanged(event: SensorEvent) {
         if(!active) return
         if(lastDisplayRotation != rotation()) { lastDisplayRotation = rotation(); transformPreview() }
@@ -326,7 +405,9 @@ class NearbyActivity : AppCompatActivity(), SensorEventListener, LocationListene
         SensorManager.getRotationMatrixFromVector(matrix, floatArrayOf(q[1],q[2],q[3],q[0]))
         overlay.invalidate() // No database or network access on sensor events.
     }
+    /** Actualiza la fiabilidad comunicada por el sensor. */
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) { reliable = accuracy >= SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM }
+    /** Abre la cámara trasera y obtiene óptica, orientación y tamaño del flujo. */
     @SuppressLint("MissingPermission")
     private fun openCamera() {
         if(!active || opening || camera != null || !granted(Manifest.permission.CAMERA)) return
@@ -334,6 +415,7 @@ class NearbyActivity : AppCompatActivity(), SensorEventListener, LocationListene
         try {
             val id = manager.cameraIdList.firstOrNull { manager.getCameraCharacteristics(it).get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK }
                 ?: error("No hay cámara trasera")
+            activeCameraId = id
             val characteristics = manager.getCameraCharacteristics(id)
             sensorOrientation = characteristics.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
             val size = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)!!.getOutputSizes(SurfaceTexture::class.java)
@@ -356,6 +438,7 @@ class NearbyActivity : AppCompatActivity(), SensorEventListener, LocationListene
             opening = true; cameraMessage = "Abriendo cámara…"
             val requestGeneration = generation
             manager.openCamera(id, object : CameraDevice.StateCallback() {
+                /** Configura la captura solo si la apertura sigue perteneciendo a la pantalla activa. */
                 override fun onOpened(device: CameraDevice) {
                     if(!active || requestGeneration != generation || !texture.isAvailable) { device.close(); return }
                     opening = false; camera = device
@@ -371,6 +454,7 @@ class NearbyActivity : AppCompatActivity(), SensorEventListener, LocationListene
                         }
                         @Suppress("DEPRECATION")
                         device.createCaptureSession(listOf(surface), object : CameraCaptureSession.StateCallback() {
+                            /** Inicia cuadros de cámara y habilita la proyección de marcadores. */
                             override fun onConfigured(value: CameraCaptureSession) {
                                 if(!active || camera != device || requestGeneration != generation) { value.close(); surface.release(); return }
                                 session = value
@@ -379,18 +463,22 @@ class NearbyActivity : AppCompatActivity(), SensorEventListener, LocationListene
                                     previewReady = true; updateStatus()
                                 } catch(e: Exception) { closeCamera(); cameraMessage = "No se pudo iniciar la vista previa. Usa la lista o reintenta."; updateStatus() }
                             }
+                            /** Libera recursos tras una configuración de cámara fallida. */
                             override fun onConfigureFailed(value: CameraCaptureSession) {
                                 surface.release()
                                 if(requestGeneration == generation) { closeCamera(); cameraMessage = "Configuración de cámara no compatible. Lista disponible."; updateStatus() }
                             }
+                            /** Libera la superficie de captura cuando termina la sesión. */
                             override fun onClosed(value: CameraCaptureSession) { surface.release() }
                         }, Handler(mainLooper))
                     } catch(e: Exception) { surface.release(); closeCamera(); cameraMessage = "Error al preparar la cámara. Usa la lista o reintenta."; updateStatus() }
                 }
+                /** Cierra la cámara desconectada y conserva la selección manual. */
                 override fun onDisconnected(device: CameraDevice) {
                     device.close()
                     if(requestGeneration == generation) { closeCamera(); cameraMessage = "Cámara desconectada. Lista disponible."; updateStatus() }
                 }
+                /** Gestiona el error de cámara sin bloquear las demás funciones. */
                 override fun onError(device: CameraDevice, error: Int) {
                     device.close()
                     if(requestGeneration == generation) { closeCamera(); cameraMessage = "Error de cámara. Usa la lista o reintenta."; updateStatus() }
@@ -398,30 +486,52 @@ class NearbyActivity : AppCompatActivity(), SensorEventListener, LocationListene
             }, Handler(mainLooper))
         } catch(e: Exception) { opening = false; cameraMessage = "Cámara no disponible: ${e.message}. Lista disponible."; updateStatus() }
     }
+    /** Consulta la rotación actual de la pantalla que contiene la vista. */
     @Suppress("DEPRECATION")
     private fun rotation() = windowManager.defaultDisplay.rotation
+    /** Reacciona a giros de 180° aunque el dispositivo no disponga de sensor de orientación. */
+    override fun onDisplayChanged(displayId: Int) { transformPreview() }
+    /** La incorporación de otra pantalla no cambia la cámara activa. */
+    override fun onDisplayAdded(displayId: Int) = Unit
+    /** Recalcula el encuadre si se retira una pantalla externa. */
+    override fun onDisplayRemoved(displayId: Int) { transformPreview() }
+    /** Compensa el escalado de TextureView y la rotación de pantalla sin repetir la del sensor. */
     private fun transformPreview() {
         if(texture.width == 0 || texture.height == 0) return
-        val degrees = (sensorOrientation - rotation()*90 + 360)%360
-        val swapped = degrees == 90 || degrees == 270
-        val bufferW = if(swapped) previewHeight.toFloat() else previewWidth.toFloat()
-        val bufferH = if(swapped) previewWidth.toFloat() else previewHeight.toFloat()
-        val scale = max(texture.width / bufferW, texture.height / bufferH)
+        activeCameraId?.let { id ->
+            runCatching { (getSystemService(CAMERA_SERVICE) as CameraManager).getCameraCharacteristics(id).get(CameraCharacteristics.SENSOR_ORIENTATION) }
+                .getOrNull()?.let { sensorOrientation = it }
+        }
+        // TextureView ya aplica SENSOR_ORIENTATION: solo contrarrotar la pantalla.
+        val sensorSwap = sensorOrientation % 180 != 0
+        val naturalW = if(sensorSwap) previewHeight.toFloat() else previewWidth.toFloat()
+        val naturalH = if(sensorSwap) previewWidth.toFloat() else previewHeight.toFloat()
+        val displaySwap = rotation() % 2 != 0
+        val rotatedW = if(displaySwap) naturalH else naturalW
+        val rotatedH = if(displaySwap) naturalW else naturalH
+        val scale = max(texture.width / rotatedW, texture.height / rotatedH)
+        val cx = texture.width / 2f; val cy = texture.height / 2f
         val transform = Matrix()
-        transform.setScale(previewWidth.toFloat()/texture.width, previewHeight.toFloat()/texture.height, texture.width/2f, texture.height/2f)
-        transform.postRotate(degrees.toFloat(), texture.width/2f, texture.height/2f)
-        transform.postScale(scale,scale,texture.width/2f,texture.height/2f)
+        transform.setScale(naturalW / texture.width, naturalH / texture.height, cx, cy)
+        transform.postRotate(-rotation() * 90f, cx, cy)
+        transform.postScale(scale, scale, cx, cy)
         texture.setTransform(transform)
+        overlay.invalidate()
     }
+
+    /** Invalida aperturas pendientes y libera la sesión de cámara. */
     private fun closeCamera() {
         generation++; session?.close(); session = null; camera?.close(); camera = null; opening = false; previewReady = false
         if(::overlay.isInitialized) overlay.invalidate()
     }
     inner class Markers : View(this@NearbyActivity) {
         private val paint = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG)
-        private val targets = mutableListOf<Pair<RectF, String>>()
-        private val icon = ContextCompat.getDrawable(this@NearbyActivity, R.drawable.ic_location)?.mutate()?.apply { setTint(Color.WHITE) }
-        init { contentDescription = "Marcadores direccionales aproximados. Todos los incidentes se pueden abrir con los botones de la lista." }
+        private val targets = mutableListOf<Pair<RectF, MutableList<NearbyIncident>>>()
+        private val icons = (IncidentTypes.names + IncidentTypes.legacy).associateWith {
+            ContextCompat.getDrawable(this@NearbyActivity, incidentIcon(it))?.mutate()?.apply { setTint(Color.WHITE) }
+        }
+        init { contentDescription = "Marcadores geográficos. También disponibles en Selección manual." }
+        /** Proyecta reportes frente a la cámara, prioriza el centro y agrupa colisiones. */
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas); targets.clear()
             val here = goodPosition() ?: return
@@ -433,7 +543,7 @@ class NearbyActivity : AppCompatActivity(), SensorEventListener, LocationListene
             val scaledDensity = resources.displayMetrics.scaledDensity
             paint.textSize = 14 * scaledDensity
             val line = paint.fontMetrics.let { it.descent - it.ascent } + 4*density
-            val boxHeight = max(72*density, 3*line + 16*density)
+            val boxHeight = max(56*density, 2*line + 16*density)
             val half = min(150*density, width/2f)
             val swapped = ((sensorOrientation - rotation()*90 + 360)%360) % 180 != 0
             val bufferW = if(swapped) previewHeight.toDouble() else previewWidth.toDouble()
@@ -441,37 +551,50 @@ class NearbyActivity : AppCompatActivity(), SensorEventListener, LocationListene
             val scale = max(width/bufferW, height/bufferH)
             val fx = (if(swapped) focalY else focalX) * bufferW * scale / width
             val fy = (if(swapped) focalX else focalY) * bufferH * scale / height
-            visibleRows().forEach { row ->
+            val projected = visibleRows().mapNotNull { row ->
+                if(row.position.distance < 1) return@mapNotNull null
+                val screen = GeoProjection.project(row.position.bearing,declination,this@NearbyActivity.matrix,rotation()) ?: return@mapNotNull null
+                Triple(row, screen, hypot(screen.first * fx, screen.second * fy))
+            }.sortedWith(compareBy<Triple<NearbyIncident, Pair<Double,Double>, Double>> { it.third }.thenBy { it.first.position.distance })
+            projected.forEach { (row, screen, _) ->
                 if(row.position.distance < 1) return@forEach // Bearing is undefined at the same coordinate; list remains usable.
-                val screen = GeoProjection.project(row.position.bearing,declination,this@NearbyActivity.matrix,rotation()) ?: return@forEach
                 val x = (width/2.0 * (1 + screen.first*fx)).toFloat()
                 val y = (height/2.0 * (1 + screen.second*fy)).toFloat()
                 if(!x.isFinite() || !y.isFinite() || x !in 0f..width.toFloat() || y !in 0f..height.toFloat()) return@forEach
                 val cx = x.coerceIn(half,width-half)
                 val box = RectF(cx-half,y-boxHeight/2,cx+half,y+boxHeight/2)
-                // Do not invent vertical positions to avoid overlaps: nearer markers have priority.
-                if(box.top < 0 || box.bottom > height || targets.any { RectF.intersects(it.first,box) }) return@forEach
+                box.offset(0f, max(0f, -box.top) - max(0f, box.bottom-height))
+                val overlapping = targets.firstOrNull { RectF.intersects(it.first,box) }
+                if(overlapping != null) { overlapping.second.add(row); return@forEach }
+                if(boxHeight > height) return@forEach
                 paint.color = ContextCompat.getColor(this@NearbyActivity, R.color.primary_dark)
                 canvas.drawRoundRect(box,dp(12).toFloat(),dp(12).toFloat(),paint)
+                val icon = icons[row.incident.category]
                 icon?.setBounds((box.left+8*density).toInt(),(box.top+8*density).toInt(),(box.left+28*density).toInt(),(box.top+28*density).toInt())
                 icon?.draw(canvas)
                 paint.color = Color.WHITE
                 val left = box.left + 34*density
-                val available = (box.right - left - 8*density).coerceAtLeast(1f)
-                val lines = listOf(row.incident.category, distance(row.position.distance), state(row.incident.state))
+                val available = (box.right - left - 40*density).coerceAtLeast(1f)
+                val lines = listOf(row.incident.category, distance(row.position.distance))
                 lines.forEachIndexed { index, value ->
                     canvas.drawText(TextUtils.ellipsize(value,paint,available,TextUtils.TruncateAt.END).toString(),left,box.top+8*density-paint.fontMetrics.ascent+index*line,paint)
                 }
-                targets.add(box to row.incident.id)
+                targets.add(box to mutableListOf(row))
+            }
+            targets.filter { it.second.size > 1 }.forEach { (box, group) ->
+                paint.color = Color.WHITE
+                canvas.drawText("+${group.size-1}", box.right-dp(30), box.bottom-dp(8), paint)
             }
         }
+        /** Resuelve el marcador tocado y permite elegir dentro de los grupos. */
         override fun onTouchEvent(event: MotionEvent): Boolean {
             if(event.action == MotionEvent.ACTION_DOWN) return targets.any { it.first.contains(event.x,event.y) }
             if(event.action == MotionEvent.ACTION_UP) {
-                targets.firstOrNull { it.first.contains(event.x,event.y) }?.let { summary(it.second); performClick(); return true }
+                targets.firstOrNull { it.first.contains(event.x,event.y) }?.let { if(it.second.size > 1) manualSelection(it.second) else selectIncident(it.second.first().incident.id); performClick(); return true }
             }
             return super.onTouchEvent(event)
         }
+        /** Expone el clic del marcador al sistema de accesibilidad. */
         override fun performClick(): Boolean { super.performClick(); return true }
     }
 }

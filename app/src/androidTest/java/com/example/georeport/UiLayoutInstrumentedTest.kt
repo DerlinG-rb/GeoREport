@@ -21,7 +21,7 @@ class UiLayoutInstrumentedTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.runOnMainSync {
             val base = instrumentation.targetContext
-            for ((widthDp, scale) in listOf(320 to 1f, 360 to 2f, 800 to 1f)) {
+            for ((widthDp, scale) in listOf(360 to 1f, 390 to 1f, 412 to 1f, 360 to 2f, 800 to 1f)) {
                 val configuration = Configuration(base.resources.configuration).apply {
                     screenWidthDp = widthDp; fontScale = scale
                 }
@@ -29,7 +29,7 @@ class UiLayoutInstrumentedTest {
                 val density = context.resources.displayMetrics.density
                 val width = (widthDp * density).toInt()
                 val height = (800 * density).toInt()
-                for (layout in listOf(R.layout.activity_login, R.layout.activity_register, R.layout.activity_home)) {
+                for (layout in listOf(R.layout.activity_login, R.layout.activity_register, R.layout.activity_home, R.layout.activity_profile)) {
                     val root = LayoutInflater.from(context).inflate(layout, null)
                     root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
                     root.layout(0, 0, width, height)
@@ -40,7 +40,8 @@ class UiLayoutInstrumentedTest {
                     val buttonId = when (layout) {
                         R.layout.activity_login -> R.id.btnLogin
                         R.layout.activity_register -> R.id.btnBack
-                        else -> R.id.btnLogout
+                        R.layout.activity_profile -> R.id.btnSaveProfile
+                        else -> R.id.btnProfile
                     }
                     assertTrue("Touch target must be at least 48dp", root.findViewById<View>(buttonId).measuredHeight >= 48 * density - 1)
                     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)

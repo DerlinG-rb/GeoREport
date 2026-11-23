@@ -1,4 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <dimen name="screen_content_max_width">720dp</dimen>
+    <dimen name="geo_space_4">4dp</dimen>
+    <dimen name="geo_space_8">8dp</dimen>
+    <dimen name="geo_space_12">12dp</dimen>
+    <dimen name="geo_space_16">16dp</dimen>
+    <dimen name="geo_space_24">24dp</dimen>
+    <dimen name="geo_space_32">32dp</dimen>
+    <dimen name="geo_card_radius">16dp</dimen>
+    <dimen name="geo_control_radius">12dp</dimen>
+    <dimen name="geo_control_height">52dp</dimen>
+    <dimen name="geo_touch_target">48dp</dimen>
+    <dimen name="geo_icon">24dp</dimen>
 </resources>

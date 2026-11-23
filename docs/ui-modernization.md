@@ -41,3 +41,53 @@ Resultados del 9 de noviembre de 2026:
 - Android Lint: 0 errores y 78 advertencias (incluye recursos sin uso, textos sin extraer, versiones de dependencias y observaciones del código existente).
 - `git diff --check` correcto. Sin cambios en `data/`, `domain/` ni dependencias.
 - Revisadas las capturas de inicio de sesión, formulario de reporte y registro con texto grande. Las imágenes de layouts aislados son auxiliares; la pantalla de inicio de sesión también se verificó ejecutando la actividad en el emulador.
+
+## Ajuste Material 3 del 23 de noviembre de 2026
+
+Se centralizan estilos de barras, tarjetas y botones y se usa la escala tipográfica
+Material 3 en las pantallas XML y en los componentes creados desde Kotlin.
+El inicio conserva GeoREport arriba a la izquierda; el perfil muestra únicamente
+un icono y el nombre pequeño debajo, con etiqueta accesible que incluye el nombre
+completo. La campana conserva el contador y sus funciones existentes.
+
+El perfil utiliza una barra Material y un formulario con campos delineados, ayuda
+para el correo de solo lectura, errores dentro del campo y acciones de guardar y
+cerrar sesión con distinta jerarquía. La navegación de reportes permanece visible
+al desplazar el contenido. En RA se uniforman los textos y espacios de controles
+y se centra Actualizar en un área táctil de 48 dp. Las políticas, datos, servicios
+y permisos se conservan.
+
+## Sistema visual de las 19 referencias
+
+Se conserva Android nativo con Kotlin, XML, View Binding y los componentes Material
+instalados. Las actividades llaman a los servicios existentes. La API Python verifica
+las credenciales y el rol del servidor PostgreSQL, también para las decisiones
+administrativas. El historial completo y las fotografías privadas siguen en Android.
+
+| Referencias | Superficie en Android |
+| --- | --- |
+| 01, 02, 03 | Bienvenida, inicio de sesión y registro |
+| 04 | Inicio y accesos a reportes, cuenta, campana y RA |
+| 05, 06, 07 | Captura, revisión y confirmación en HomeActivity |
+| 08, 09 | Historial y seguimiento en ReportsActivity |
+| 10, 11 | Perfil ciudadano y vista de realidad aumentada |
+| 12, 13 | Bandeja y panel de filtros |
+| 14, 15, 16 | Revisión, comparación manual y confirmación de descarte |
+| 17, 18, 19 | Derivación y seguimiento, envíos y perfil administrativo |
+
+La paleta, la escala Roboto y las dimensiones están en `res/values/colors.xml`,
+`type.xml`, `dimens.xml` y `styles.xml`. `MockupLayout.kt` reúne marca,
+tarjetas y navegación. `VisualStyle.kt` aplica tipografía, formas, botones y
+etiquetas de estado. `ScreenLayout.kt` calcula el espacio útil de la ventana.
+La prueba instrumentada mide los formularios con 360, 390 y 412 dp, texto al
+200 % y ancho de tableta.
+
+La lista presenta resultados por páginas y descarta las miniaturas cuando salen
+del área visible. La APK incluye la marca, el icono optimizado y la ilustración
+de bienvenida como recursos separados. Las 19 referencias completas quedan en
+`Iconos/`. Release habilita el optimizador de Android para código y recursos.
+
+La confirmación distingue la referencia registrada en el servidor del guardado
+local pendiente de sincronización. La entrega institucional conserva el flujo
+de aprobación y comprobante. Los elementos de las referencias que dependen de
+servicios ausentes, como la sugerencia de IA y el cambio de contraseña, se omiten.

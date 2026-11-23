@@ -27,7 +27,8 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.GeoREport">
 
-        <activity android:name=".ui.reports.ReportsActivity" android:exported="false" />
+        <activity android:name=".ui.profile.ProfileActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".ui.reports.ReportsActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".ui.ar.NearbyActivity" android:exported="false" />
         <!-- Pantalla de Inicio / Reporte de Incidencias -->
         <activity
@@ -35,11 +36,8 @@
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
 
-        <!-- Pantalla Principal / Login -->
-        <activity
-            android:name=".ui.auth.LoginActivity"
-            android:exported="true"
-            android:windowSoftInputMode="adjustResize">
+        <activity android:name=".ui.auth.LoginActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".ui.auth.WelcomeActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

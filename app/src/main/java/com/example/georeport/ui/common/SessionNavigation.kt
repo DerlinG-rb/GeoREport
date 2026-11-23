@@ -3,6 +3,7 @@ package com.example.georeport.ui.common
 import android.app.Activity
 import android.content.Intent
 import com.example.georeport.data.UserStore
+import com.example.georeport.data.ModerationClient
 import com.example.georeport.domain.Role
 import com.example.georeport.ui.auth.LoginActivity
 import com.example.georeport.ui.home.HomeActivity
@@ -12,8 +13,8 @@ object SessionNavigation {
     fun route(activity: Activity) {
         val identity = UserStore(activity).sessionIdentity()
         val target = when(identity?.second) {
-            Role.ADMINISTRADOR -> ReportsActivity::class.java
-            Role.CIUDADANO -> HomeActivity::class.java
+            Role.ADMINISTRADOR -> if (ModerationClient.connected(identity.first)) ReportsActivity::class.java else LoginActivity::class.java
+            Role.CIUDADANO -> if (ModerationClient.connected(identity.first)) HomeActivity::class.java else LoginActivity::class.java
             null -> LoginActivity::class.java
         }
         activity.startActivity(Intent(activity, target).apply {
@@ -24,7 +25,8 @@ object SessionNavigation {
     }
     fun require(activity: Activity, role: Role? = null): Boolean {
         val identity = UserStore(activity).sessionIdentity()
-        if(identity == null || (role != null && identity.second != role)) { route(activity); return false }
+        if(identity == null || (role != null && identity.second != role) ||
+            !ModerationClient.connected(identity.first)) { route(activity); return false }
         return true
     }
     fun logout(activity: Activity) { UserStore(activity).clearSession(); route(activity) }

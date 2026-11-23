@@ -12,7 +12,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:paddingHorizontal="24dp"
+        android:paddingHorizontal="@dimen/geo_space_16"
         android:paddingTop="20dp"
         android:paddingBottom="32dp">
 
@@ -26,6 +26,8 @@
             android:src="@drawable/ic_arrow_back"
             app:tint="@color/text_primary" />
 
+        <ImageView android:layout_width="156dp" android:layout_height="54dp" android:layout_gravity="center_horizontal"
+            android:src="@drawable/geo_brand" android:contentDescription="@string/app_name" />
         <!-- Header Section -->
         <TextView
             android:id="@+id/tvRegisterTitle"
@@ -34,8 +36,9 @@
             android:layout_marginTop="16dp"
             android:text="@string/register_title"
             android:textColor="@color/text_primary"
-            android:textSize="26sp"
-            android:textStyle="bold" />
+            android:textAppearance="@style/TextAppearance.GeoReport.Screen"
+            android:textStyle="bold"
+            android:layout_gravity="center_horizontal" android:gravity="center" />
 
         <TextView
             android:id="@+id/tvRegisterSubtitle"
@@ -44,37 +47,38 @@
             android:layout_marginTop="6dp"
             android:text="@string/register_subtitle"
             android:textColor="@color/text_secondary"
-            android:textSize="14sp"
-            android:lineSpacingExtra="2dp" />
+            android:textAppearance="@style/TextAppearance.GeoReport.Secondary"
+            android:lineSpacingExtra="2dp"
+            android:layout_gravity="center_horizontal" android:gravity="center" />
 
         <!-- Register Form Card -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="24dp"
-            app:cardCornerRadius="24dp"
+            app:cardCornerRadius="@dimen/geo_card_radius"
             app:cardElevation="0dp"
-            app:strokeWidth="1dp"
+            app:strokeWidth="0dp"
             app:strokeColor="@color/stroke_light"
-            app:cardBackgroundColor="@color/surface_card">
+            app:cardBackgroundColor="@android:color/transparent">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="24dp">
+                android:paddingHorizontal="2dp" android:paddingTop="8dp">
 
                 <!-- Full Name Input -->
                 <com.google.android.material.textfield.TextInputLayout
                     android:id="@+id/tilFullName"
-                    style="@style/Widget.GeoReport.Input"
+                    style="@style/Widget.GeoReport.Input" app:boxBackgroundColor="@color/mock_panel"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:hint="@string/full_name_label"
-                    app:boxCornerRadiusBottomEnd="12dp"
-                    app:boxCornerRadiusBottomStart="12dp"
-                    app:boxCornerRadiusTopEnd="12dp"
-                    app:boxCornerRadiusTopStart="12dp"
+                    app:boxCornerRadiusBottomEnd="@dimen/geo_control_radius"
+                    app:boxCornerRadiusBottomStart="@dimen/geo_control_radius"
+                    app:boxCornerRadiusTopEnd="@dimen/geo_control_radius"
+                    app:boxCornerRadiusTopStart="@dimen/geo_control_radius"
                     app:startIconDrawable="@drawable/ic_person"
                     app:startIconTint="@color/text_secondary">
 
@@ -90,15 +94,15 @@
                 <!-- Email Input -->
                 <com.google.android.material.textfield.TextInputLayout
                     android:id="@+id/tilRegisterEmail"
-                    style="@style/Widget.GeoReport.Input"
+                    style="@style/Widget.GeoReport.Input" app:boxBackgroundColor="@color/mock_panel"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="14dp"
                     android:hint="@string/email_label"
-                    app:boxCornerRadiusBottomEnd="12dp"
-                    app:boxCornerRadiusBottomStart="12dp"
-                    app:boxCornerRadiusTopEnd="12dp"
-                    app:boxCornerRadiusTopStart="12dp"
+                    app:boxCornerRadiusBottomEnd="@dimen/geo_control_radius"
+                    app:boxCornerRadiusBottomStart="@dimen/geo_control_radius"
+                    app:boxCornerRadiusTopEnd="@dimen/geo_control_radius"
+                    app:boxCornerRadiusTopStart="@dimen/geo_control_radius"
                     app:startIconDrawable="@drawable/ic_email"
                     app:startIconTint="@color/text_secondary">
 
@@ -114,15 +118,15 @@
                 <!-- Phone Input -->
                 <com.google.android.material.textfield.TextInputLayout
                     android:id="@+id/tilPhone"
-                    style="@style/Widget.GeoReport.Input"
+                    style="@style/Widget.GeoReport.Input" app:boxBackgroundColor="@color/mock_panel"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="14dp"
                     android:hint="@string/phone_label"
-                    app:boxCornerRadiusBottomEnd="12dp"
-                    app:boxCornerRadiusBottomStart="12dp"
-                    app:boxCornerRadiusTopEnd="12dp"
-                    app:boxCornerRadiusTopStart="12dp"
+                    app:boxCornerRadiusBottomEnd="@dimen/geo_control_radius"
+                    app:boxCornerRadiusBottomStart="@dimen/geo_control_radius"
+                    app:boxCornerRadiusTopEnd="@dimen/geo_control_radius"
+                    app:boxCornerRadiusTopStart="@dimen/geo_control_radius"
                     app:startIconDrawable="@drawable/ic_phone"
                     app:startIconTint="@color/text_secondary">
 
@@ -138,15 +142,15 @@
                 <!-- Password Input -->
                 <com.google.android.material.textfield.TextInputLayout
                     android:id="@+id/tilRegisterPassword"
-                    style="@style/Widget.GeoReport.Input"
+                    style="@style/Widget.GeoReport.Input" app:boxBackgroundColor="@color/mock_panel"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="14dp"
                     android:hint="@string/password_label"
-                    app:boxCornerRadiusBottomEnd="12dp"
-                    app:boxCornerRadiusBottomStart="12dp"
-                    app:boxCornerRadiusTopEnd="12dp"
-                    app:boxCornerRadiusTopStart="12dp"
+                    app:boxCornerRadiusBottomEnd="@dimen/geo_control_radius"
+                    app:boxCornerRadiusBottomStart="@dimen/geo_control_radius"
+                    app:boxCornerRadiusTopEnd="@dimen/geo_control_radius"
+                    app:boxCornerRadiusTopStart="@dimen/geo_control_radius"
                     app:endIconMode="password_toggle"
                     app:startIconDrawable="@drawable/ic_lock"
                     app:startIconTint="@color/text_secondary">
@@ -163,15 +167,15 @@
                 <!-- Confirm Password Input -->
                 <com.google.android.material.textfield.TextInputLayout
                     android:id="@+id/tilConfirmPassword"
-                    style="@style/Widget.GeoReport.Input"
+                    style="@style/Widget.GeoReport.Input" app:boxBackgroundColor="@color/mock_panel"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="14dp"
                     android:hint="@string/confirm_password_label"
-                    app:boxCornerRadiusBottomEnd="12dp"
-                    app:boxCornerRadiusBottomStart="12dp"
-                    app:boxCornerRadiusTopEnd="12dp"
-                    app:boxCornerRadiusTopStart="12dp"
+                    app:boxCornerRadiusBottomEnd="@dimen/geo_control_radius"
+                    app:boxCornerRadiusBottomStart="@dimen/geo_control_radius"
+                    app:boxCornerRadiusTopEnd="@dimen/geo_control_radius"
+                    app:boxCornerRadiusTopStart="@dimen/geo_control_radius"
                     app:endIconMode="password_toggle"
                     app:startIconDrawable="@drawable/ic_lock"
                     app:startIconTint="@color/text_secondary">
@@ -190,15 +194,15 @@
                     android:id="@+id/btnRegister"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:minHeight="52dp"
+                    android:minHeight="@dimen/geo_control_height"
                     android:layout_marginTop="22dp"
                     android:text="@string/btn_register"
                     android:textAllCaps="false"
                     android:textColor="@color/white"
-                    android:textSize="16sp"
-                    android:textStyle="bold"
-                    app:backgroundTint="@color/primary_blue"
-                    app:cornerRadius="16dp" />
+                    android:textAppearance="@style/TextAppearance.GeoReport.Button"
+                    android:fontFamily="sans-serif-medium"
+                    app:backgroundTint="@color/primary_dark"
+                    app:cornerRadius="@dimen/geo_control_radius" />
 
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
@@ -218,7 +222,7 @@
                 android:layout_height="wrap_content"
                 android:text="@string/already_have_account_question"
                 android:textColor="@color/text_secondary"
-                android:textSize="14sp" />
+                android:textAppearance="@style/TextAppearance.GeoReport.Secondary" />
 
             <TextView
                 android:id="@+id/tvGoToLogin"
@@ -232,7 +236,7 @@
                 android:padding="6dp"
                 android:text="@string/action_login"
                 android:textColor="@color/primary_blue"
-                android:textSize="14sp"
+                android:textAppearance="@style/TextAppearance.GeoReport.Secondary"
                 android:textStyle="bold" />
         </LinearLayout>
 

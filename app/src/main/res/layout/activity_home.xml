@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.coordinatorlayout.widget.CoordinatorLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/bg_light">
+    android:background="@color/bg_light" android:orientation="vertical">
+    <androidx.coordinatorlayout.widget.CoordinatorLayout
+        android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
 
     <!-- Top App Bar / Header -->
     <com.google.android.material.appbar.AppBarLayout
@@ -12,7 +14,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@color/surface_card"
-        app:elevation="2dp">
+        app:elevation="0dp" android:stateListAnimator="@null">
 
         <com.google.android.material.appbar.MaterialToolbar
             android:id="@+id/toolbarHome"
@@ -22,55 +24,43 @@
             android:paddingHorizontal="8dp">
 
             <LinearLayout
-                android:layout_width="match_parent"
-                android:paddingEnd="56dp"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <ImageView
-                    android:layout_width="32dp"
-                    android:layout_height="32dp"
-                    android:contentDescription="@string/app_name"
-                    android:src="@drawable/ic_report_marker" />
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_weight="1"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="10dp"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/app_name"
-                        android:textColor="@color/primary_blue"
-                        android:textSize="18sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tvUserEmailDisplay"
-                        android:maxLines="1"
-                        android:ellipsize="end"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/home_header_welcome"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="14sp" />
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:minHeight="72dp" android:gravity="center_vertical" android:orientation="horizontal">
+                <ImageView android:layout_width="28dp" android:layout_height="36dp" android:src="@drawable/geo_pin"
+                    android:importantForAccessibility="no" />
+                <com.google.android.material.textview.MaterialTextView
+                    android:id="@+id/tvAppName" android:layout_width="0dp" android:layout_height="wrap_content"
+                    android:layout_weight="1" android:layout_marginStart="8dp"
+                    android:text="@string/app_name" android:textAppearance="@style/TextAppearance.GeoReport.Section"
+                    android:textColor="@color/text_primary" android:maxLines="1" android:ellipsize="end" />
+                <LinearLayout android:id="@+id/btnProfile"
+                    android:layout_width="80dp" android:layout_height="wrap_content" android:minHeight="64dp"
+                    android:orientation="vertical" android:gravity="center"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clickable="true" android:focusable="true" android:contentDescription="@string/profile_open">
+                    <ImageView android:layout_width="28dp" android:layout_height="28dp"
+                        android:src="@drawable/ic_person" app:tint="?attr/colorOnSurfaceVariant"
+                        android:importantForAccessibility="no" />
+                    <com.google.android.material.textview.MaterialTextView
+                        android:id="@+id/tvProfileName" android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp" android:paddingHorizontal="4dp" android:gravity="center"
+                        android:textAppearance="@style/TextAppearance.GeoReport.Small" android:textColor="?attr/colorOnSurfaceVariant"
+                        android:maxLines="1" android:ellipsize="end" android:importantForAccessibility="no" />
                 </LinearLayout>
+                <FrameLayout android:layout_width="56dp" android:layout_height="56dp">
+                    <androidx.appcompat.widget.AppCompatImageButton android:id="@+id/btnNotifications"
+                        android:layout_width="48dp" android:layout_height="48dp" android:padding="12dp"
+                        android:layout_gravity="center" android:background="?attr/selectableItemBackgroundBorderless"
+                        android:src="@drawable/ic_notifications" app:tint="?attr/colorOnSurfaceVariant"
+                        android:contentDescription="@string/notifications_title" />
+                    <com.google.android.material.textview.MaterialTextView
+                        android:id="@+id/notificationBadge" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:minWidth="20dp" android:minHeight="20dp" android:gravity="center" android:paddingHorizontal="4dp"
+                        android:layout_gravity="top|end" android:background="@drawable/bg_notification_badge"
+                        android:textColor="?attr/colorOnError" android:textAppearance="@style/TextAppearance.GeoReport.Small"
+                        android:importantForAccessibility="no" android:visibility="gone" />
+                </FrameLayout>
             </LinearLayout>
-
-            <!-- Logout / Exit Action -->
-            <ImageButton
-                android:id="@+id/btnLogout"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:layout_gravity="end"
-                android:layout_marginEnd="8dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="@string/btn_logout"
-                android:src="@drawable/ic_logout" />
 
         </com.google.android.material.appbar.MaterialToolbar>
     </com.google.android.material.appbar.AppBarLayout>
@@ -87,72 +77,63 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:paddingHorizontal="18dp"
+            android:paddingHorizontal="@dimen/geo_space_16"
             android:paddingTop="16dp"
-            android:paddingBottom="36dp">
+            android:paddingBottom="16dp">
 
-            <com.google.android.material.button.MaterialButton android:id="@+id/btnHistory" style="@style/Widget.GeoReport.Button.Tonal" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Mi historial y seguimiento" />
-            <com.google.android.material.button.MaterialButton android:id="@+id/btnNearby" style="@style/Widget.GeoReport.Button.Tonal" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Ver incidencias cercanas en RA" />
-            <!-- Banner / Greeting Card -->
-            <com.google.android.material.card.MaterialCardView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="16dp"
-                app:cardBackgroundColor="@color/primary_blue"
-                app:cardCornerRadius="24dp"
-                app:cardElevation="0dp"
-                app:strokeWidth="0dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="18dp">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="@string/home_header_subtitle"
-                            android:textColor="@color/white"
-                            android:textSize="17sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:background="@drawable/bg_photo_badge"
-                            android:text="@string/badge_status_active"
-                            android:textColor="@color/white"
-                            android:textSize="14sp"
-                            android:textStyle="bold" />
+            <LinearLayout android:id="@+id/dashboard" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:orientation="vertical">
+                <TextView android:id="@+id/greeting" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:textAppearance="@style/TextAppearance.GeoReport.Screen" android:textStyle="bold" />
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="¿Qué deseas reportar hoy?"
+                    android:textColor="@color/text_secondary" android:layout_marginBottom="12dp" />
+                <com.google.android.material.button.MaterialButton android:id="@+id/btnStartReport"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="Reportar incidencia" app:icon="@drawable/ic_camera" />
+            </LinearLayout>
+            <LinearLayout android:id="@+id/reportProgress" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical" android:visibility="gone">
+                <TextView android:id="@+id/stageTitle" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:textAppearance="@style/TextAppearance.GeoReport.Section" android:textStyle="bold" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:orientation="horizontal" android:paddingVertical="12dp">
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+                        android:layout_weight="1" android:gravity="center" android:orientation="vertical">
+                        <TextView android:id="@+id/dotCapture" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                            android:minWidth="30dp" android:minHeight="30dp" android:gravity="center" android:paddingHorizontal="4dp"
+                            android:text="1" android:importantForAccessibility="no" android:textStyle="bold" />
+                        <TextView android:id="@+id/stepCapture" android:layout_width="match_parent" android:layout_height="wrap_content"
+                            android:gravity="center" android:layout_marginTop="5dp" android:text="Capturar"
+                            android:textAppearance="@style/TextAppearance.GeoReport.Small" />
                     </LinearLayout>
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:lineSpacingExtra="2dp"
-                        android:text="@string/login_subtitle"
-                        android:textColor="#D0E3FF"
-                        android:textSize="14sp" />
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+                        android:layout_weight="1" android:gravity="center" android:orientation="vertical">
+                        <TextView android:id="@+id/dotReview" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                            android:minWidth="30dp" android:minHeight="30dp" android:gravity="center" android:paddingHorizontal="4dp"
+                            android:text="2" android:importantForAccessibility="no" android:textStyle="bold" />
+                        <TextView android:id="@+id/stepReview" android:layout_width="match_parent" android:layout_height="wrap_content"
+                            android:gravity="center" android:layout_marginTop="5dp" android:text="Revisar"
+                            android:textAppearance="@style/TextAppearance.GeoReport.Small" />
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+                        android:layout_weight="1" android:gravity="center" android:orientation="vertical">
+                        <TextView android:id="@+id/dotSend" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                            android:minWidth="30dp" android:minHeight="30dp" android:gravity="center" android:paddingHorizontal="4dp"
+                            android:text="3" android:importantForAccessibility="no" android:textStyle="bold" />
+                        <TextView android:id="@+id/stepSend" android:layout_width="match_parent" android:layout_height="wrap_content"
+                            android:gravity="center" android:layout_marginTop="5dp" android:text="Enviar"
+                            android:textAppearance="@style/TextAppearance.GeoReport.Small" />
+                    </LinearLayout>
                 </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
+            </LinearLayout>
             <!-- 1. PHOTO EVIDENCE SECTION CARD -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardPhotoEvidence"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="16dp"
-                app:cardBackgroundColor="@color/surface_card"
-                app:cardCornerRadius="24dp"
+                app:cardBackgroundColor="@color/mock_panel"
+                app:cardCornerRadius="@dimen/geo_card_radius"
                 app:cardElevation="0dp"
                 app:strokeColor="@color/stroke_light"
                 app:strokeWidth="1dp">
@@ -194,7 +175,7 @@
                                 android:layout_height="wrap_content"
                                 android:text="@string/section_photo_title"
                                 android:textColor="@color/text_primary"
-                                android:textSize="16sp"
+                                android:textAppearance="@style/TextAppearance.GeoReport.Body"
                                 android:textStyle="bold" />
 
                             <TextView
@@ -203,7 +184,7 @@
                                 android:layout_marginTop="2dp"
                                 android:text="@string/section_photo_subtitle"
                                 android:textColor="@color/text_secondary"
-                                android:textSize="14sp" />
+                                android:textAppearance="@style/TextAppearance.GeoReport.Secondary" />
                         </LinearLayout>
                     </LinearLayout>
 
@@ -222,7 +203,7 @@
                         android:background="@drawable/bg_photo_card"
                         android:gravity="center"
                         android:orientation="vertical"
-                        android:paddingHorizontal="16dp"
+                        android:paddingHorizontal="@dimen/geo_space_16"
                         android:paddingVertical="24dp"
                         android:visibility="visible">
 
@@ -238,7 +219,7 @@
                             android:layout_marginTop="10dp"
                             android:text="@string/photo_prompt_title"
                             android:textColor="@color/primary_dark"
-                            android:textSize="16sp"
+                            android:textAppearance="@style/TextAppearance.GeoReport.Body"
                             android:textStyle="bold" />
 
                         <TextView
@@ -248,10 +229,10 @@
                             android:gravity="center"
                             android:text="@string/photo_prompt_desc"
                             android:textColor="@color/text_secondary"
-                            android:textSize="14sp" />
+                            android:textAppearance="@style/TextAppearance.GeoReport.Secondary" />
 
                         <!-- Photo Action Buttons (Take photo OR Upload file) -->
-                        <LinearLayout
+                        <LinearLayout android:id="@+id/captureActions"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="18dp"
@@ -263,16 +244,16 @@
                                 android:id="@+id/btnTakePhoto"
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
-                    android:minHeight="52dp"
+                    android:minHeight="@dimen/geo_control_height"
                                 android:layout_marginEnd="6dp"
                                 android:layout_weight="1"
                                 android:text="@string/btn_take_photo"
                                 android:textAllCaps="false"
                                 android:textColor="@color/white"
-                                android:textSize="14sp"
-                                android:textStyle="bold"
-                                app:backgroundTint="@color/primary_blue"
-                                app:cornerRadius="10dp"
+                                android:textAppearance="@style/TextAppearance.GeoReport.Button"
+                                android:fontFamily="sans-serif-medium"
+                                app:backgroundTint="@color/primary_dark"
+                                app:cornerRadius="@dimen/geo_control_radius"
                                 app:icon="@drawable/ic_camera"
                                 app:iconGravity="textStart"
                                 app:iconPadding="6dp"
@@ -284,15 +265,15 @@
                                 style="@style/Widget.Material3.Button.OutlinedButton"
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
-                    android:minHeight="52dp"
+                    android:minHeight="@dimen/geo_control_height"
                                 android:layout_marginStart="6dp"
                                 android:layout_weight="1"
                                 android:text="@string/btn_upload_file"
                                 android:textAllCaps="false"
                                 android:textColor="@color/primary_blue"
-                                android:textSize="14sp"
-                                android:textStyle="bold"
-                                app:cornerRadius="10dp"
+                                android:textAppearance="@style/TextAppearance.GeoReport.Button"
+                                android:fontFamily="sans-serif-medium"
+                                app:cornerRadius="@dimen/geo_control_radius"
                                 app:icon="@drawable/ic_upload_file"
                                 app:iconGravity="textStart"
                                 app:iconPadding="6dp"
@@ -314,7 +295,7 @@
                         <com.google.android.material.card.MaterialCardView
                             android:layout_width="match_parent"
                             android:layout_height="220dp"
-                            app:cardCornerRadius="12dp"
+                            app:cardCornerRadius="@dimen/geo_card_radius"
                             app:cardElevation="0dp"
                             app:strokeColor="@color/stroke_light"
                             app:strokeWidth="1dp">
@@ -353,14 +334,14 @@
                                         android:layout_marginStart="6dp"
                                         android:text="@string/photo_status_attached"
                                         android:textColor="@color/white"
-                                        android:textSize="14sp"
+                                        android:textAppearance="@style/TextAppearance.GeoReport.Secondary"
                                         android:textStyle="bold" />
                                 </LinearLayout>
                             </FrameLayout>
                         </com.google.android.material.card.MaterialCardView>
 
                         <!-- Actions for the selected photo: Change or Delete -->
-                        <LinearLayout
+                        <LinearLayout android:id="@+id/photoActions"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="12dp"
@@ -372,14 +353,14 @@
                                 style="@style/Widget.Material3.Button.OutlinedButton"
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
-                    android:minHeight="52dp"
+                    android:minHeight="@dimen/geo_control_height"
                                 android:layout_marginEnd="6dp"
                                 android:layout_weight="1"
                                 android:text="@string/btn_change_photo"
                                 android:textAllCaps="false"
                                 android:textColor="@color/primary_blue"
-                                android:textSize="14sp"
-                                app:cornerRadius="8dp"
+                                android:textAppearance="@style/TextAppearance.GeoReport.Button"
+                                app:cornerRadius="@dimen/geo_control_radius"
                                 app:icon="@drawable/ic_refresh"
                                 app:iconGravity="textStart"
                                 app:iconPadding="6dp"
@@ -391,11 +372,11 @@
                                 style="@style/Widget.MaterialComponents.Button.TextButton"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                    android:minHeight="52dp"
+                    android:minHeight="@dimen/geo_control_height"
                                 android:text="@string/btn_delete_photo"
                                 android:textAllCaps="false"
                                 android:textColor="@color/accent_red"
-                                android:textSize="14sp"
+                                android:textAppearance="@style/TextAppearance.GeoReport.Button"
                                 app:icon="@drawable/ic_delete"
                                 app:iconGravity="textStart"
                                 app:iconPadding="4dp"
@@ -407,14 +388,147 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
+            <LinearLayout android:id="@+id/mapSection" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:layout_marginTop="12dp"
+                android:orientation="vertical">
+                    <!-- OpenStreetMap Map Container -->
+                    <com.google.android.material.card.MaterialCardView android:id="@+id/reportMapCard"
+                        android:layout_width="match_parent"
+                        android:layout_height="260dp"
+                        android:layout_marginBottom="12dp"
+                        app:cardCornerRadius="@dimen/geo_card_radius"
+                        app:cardElevation="0dp"
+                        app:strokeColor="@color/stroke_light"
+                        app:strokeWidth="1dp">
+
+                        <FrameLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent">
+
+                            <!-- osmdroid MapView -->
+                            <org.osmdroid.views.MapView
+                                android:id="@+id/mapView"
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent" />
+
+                            <!-- Top Instruction Overlay -->
+                            <LinearLayout
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_gravity="top|start"
+                                android:layout_margin="10dp"
+                                android:background="@drawable/bg_map_badge"
+                                android:elevation="1dp"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <ImageView
+                                    android:layout_width="14dp"
+                                    android:layout_height="14dp"
+                                    android:contentDescription="@string/map_instruction"
+                                    android:src="@drawable/ic_location"
+                                    app:tint="@color/accent_red" />
+
+                                <TextView
+                                    android:id="@+id/tvMapInstruction"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginStart="6dp"
+                                    android:text="@string/map_instruction"
+                                    android:textColor="@color/text_primary"
+                                    android:textAppearance="@style/TextAppearance.GeoReport.Secondary"
+                                    android:textStyle="bold" />
+                            </LinearLayout>
+
+                            <!-- Bottom Coordinates Badge -->
+                            <TextView
+                                android:id="@+id/tvCoordinates"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_gravity="bottom|start"
+                                android:layout_marginStart="10dp" android:layout_marginEnd="66dp" android:layout_marginBottom="10dp"
+                                android:background="@drawable/bg_map_badge"
+                                android:elevation="1dp"
+                                android:text="@string/coordinates_default"
+                                android:textColor="@color/text_secondary"
+                                android:textAppearance="@style/TextAppearance.GeoReport.Secondary" />
+
+                            <!-- FAB to Center Real GPS Location -->
+                            <com.google.android.material.floatingactionbutton.FloatingActionButton
+                                android:id="@+id/fabMyLocation"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_gravity="bottom|end"
+                                android:layout_margin="10dp"
+                                android:contentDescription="@string/btn_get_location"
+                                android:src="@drawable/ic_my_location"
+                                app:backgroundTint="@color/surface_card"
+                                app:elevation="2dp"
+                                app:fabCustomSize="48dp"
+                                app:maxImageSize="22dp"
+                                app:tint="@color/primary_blue" />
+                        </FrameLayout>
+                    </com.google.android.material.card.MaterialCardView>
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="8dp"
+                        android:text="@string/osm_attribution"
+                        android:textColor="@color/text_secondary"
+                        android:textAppearance="@style/TextAppearance.GeoReport.Secondary" />
+
+            </LinearLayout>
+            <LinearLayout android:id="@+id/dashboardActions" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:orientation="vertical">
+                <com.google.android.material.card.MaterialCardView android:id="@+id/btnHistory"
+                    android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="8dp"
+                    android:clickable="true" android:focusable="true" app:cardBackgroundColor="@color/mock_panel">
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:gravity="center_vertical" android:minHeight="64dp" android:padding="10dp">
+                        <ImageView android:layout_width="32dp" android:layout_height="32dp" android:src="@drawable/ic_category"
+                            android:importantForAccessibility="no" app:tint="@color/primary_blue" />
+                        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+                            android:layout_weight="1" android:layout_marginHorizontal="12dp" android:orientation="vertical">
+                            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                                android:text="Mis reportes" android:textAppearance="@style/TextAppearance.GeoReport.Card" android:textStyle="bold" />
+                            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                                android:text="Consulta el estado de tus incidencias" android:textAppearance="@style/TextAppearance.GeoReport.Small"
+                                android:textColor="@color/text_secondary" />
+                        </LinearLayout>
+                        <ImageView android:layout_width="@dimen/geo_icon" android:layout_height="@dimen/geo_icon" android:src="@drawable/ic_chevron_right"
+                            android:importantForAccessibility="no" app:tint="@color/text_secondary" />
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+                <com.google.android.material.card.MaterialCardView android:id="@+id/btnNearby"
+                    android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="8dp"
+                    android:clickable="true" android:focusable="true" app:cardBackgroundColor="@color/mock_panel">
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:gravity="center_vertical" android:minHeight="64dp" android:padding="10dp">
+                        <ImageView android:layout_width="32dp" android:layout_height="32dp" android:src="@drawable/ic_location"
+                            android:importantForAccessibility="no" app:tint="@color/primary_blue" />
+                        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+                            android:layout_weight="1" android:layout_marginHorizontal="12dp" android:orientation="vertical">
+                            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                                android:text="Incidencias cercanas en RA" android:textAppearance="@style/TextAppearance.GeoReport.Card" android:textStyle="bold" />
+                            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                                android:text="Visualiza reportes en tu entorno con realidad aumentada" android:textAppearance="@style/TextAppearance.GeoReport.Small"
+                                android:textColor="@color/text_secondary" />
+                        </LinearLayout>
+                        <ImageView android:layout_width="@dimen/geo_icon" android:layout_height="@dimen/geo_icon" android:src="@drawable/ic_chevron_right"
+                            android:importantForAccessibility="no" app:tint="@color/text_secondary" />
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+            </LinearLayout>
+
             <!-- 2. INCIDENT TYPE / CATEGORY SECTION CARD -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardIncidentCategory"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="16dp"
-                app:cardBackgroundColor="@color/surface_card"
-                app:cardCornerRadius="24dp"
+                app:cardBackgroundColor="@color/mock_panel"
+                app:cardCornerRadius="@dimen/geo_card_radius"
                 app:cardElevation="0dp"
                 app:strokeColor="@color/stroke_light"
                 app:strokeWidth="1dp">
@@ -456,7 +570,7 @@
                                 android:layout_height="wrap_content"
                                 android:text="@string/section_category_title"
                                 android:textColor="@color/text_primary"
-                                android:textSize="16sp"
+                                android:textAppearance="@style/TextAppearance.GeoReport.Body"
                                 android:textStyle="bold" />
 
                             <TextView
@@ -465,7 +579,7 @@
                                 android:layout_marginTop="2dp"
                                 android:text="@string/section_category_subtitle"
                                 android:textColor="@color/text_secondary"
-                                android:textSize="14sp" />
+                                android:textAppearance="@style/TextAppearance.GeoReport.Secondary" />
                         </LinearLayout>
                     </LinearLayout>
 
@@ -483,7 +597,7 @@
                         android:layout_marginBottom="8dp"
                         android:text="Selección rápida:"
                         android:textColor="@color/text_secondary"
-                        android:textSize="14sp"
+                        android:textAppearance="@style/TextAppearance.GeoReport.Secondary"
                         android:textStyle="bold" />
 
                     <HorizontalScrollView
@@ -564,14 +678,14 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
                         android:hint="@string/category_dropdown_label"
-                        app:boxCornerRadiusBottomEnd="12dp"
-                        app:boxCornerRadiusBottomStart="12dp"
-                        app:boxCornerRadiusTopEnd="12dp"
-                        app:boxCornerRadiusTopStart="12dp"
+                        app:boxCornerRadiusBottomEnd="@dimen/geo_control_radius"
+                        app:boxCornerRadiusBottomStart="@dimen/geo_control_radius"
+                        app:boxCornerRadiusTopEnd="@dimen/geo_control_radius"
+                        app:boxCornerRadiusTopStart="@dimen/geo_control_radius"
                         app:startIconDrawable="@drawable/ic_category"
                         app:startIconTint="@color/text_secondary">
 
-                        <AutoCompleteTextView
+                        <com.google.android.material.textfield.MaterialAutoCompleteTextView
                             android:id="@+id/actvIncidentCategory"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
@@ -589,8 +703,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="24dp"
-                app:cardBackgroundColor="@color/surface_card"
-                app:cardCornerRadius="24dp"
+                app:cardBackgroundColor="@color/mock_panel"
+                app:cardCornerRadius="@dimen/geo_card_radius"
                 app:cardElevation="0dp"
                 app:strokeColor="@color/stroke_light"
                 app:strokeWidth="1dp">
@@ -632,7 +746,7 @@
                                 android:layout_height="wrap_content"
                                 android:text="@string/section_details_title"
                                 android:textColor="@color/text_primary"
-                                android:textSize="16sp"
+                                android:textAppearance="@style/TextAppearance.GeoReport.Body"
                                 android:textStyle="bold" />
 
                             <TextView
@@ -641,7 +755,7 @@
                                 android:layout_marginTop="2dp"
                                 android:text="Información complementaria y ubicación"
                                 android:textColor="@color/text_secondary"
-                                android:textSize="14sp" />
+                                android:textAppearance="@style/TextAppearance.GeoReport.Secondary" />
                         </LinearLayout>
                     </LinearLayout>
 
@@ -659,95 +773,8 @@
                         android:layout_marginBottom="8dp"
                         android:text="Mapa OpenStreetMap (Ubicación en tiempo real):"
                         android:textColor="@color/text_primary"
-                        android:textSize="14sp"
+                        android:textAppearance="@style/TextAppearance.GeoReport.Secondary"
                         android:textStyle="bold" />
-
-                    <!-- OpenStreetMap Map Container -->
-                    <com.google.android.material.card.MaterialCardView
-                        android:layout_width="match_parent"
-                        android:layout_height="260dp"
-                        android:layout_marginBottom="12dp"
-                        app:cardCornerRadius="14dp"
-                        app:cardElevation="1dp"
-                        app:strokeColor="@color/stroke_light"
-                        app:strokeWidth="1dp">
-
-                        <FrameLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="match_parent">
-
-                            <!-- osmdroid MapView -->
-                            <org.osmdroid.views.MapView
-                                android:id="@+id/mapView"
-                                android:layout_width="match_parent"
-                                android:layout_height="match_parent" />
-
-                            <!-- Top Instruction Overlay -->
-                            <LinearLayout
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_gravity="top|start"
-                                android:layout_margin="10dp"
-                                android:background="@drawable/bg_map_badge"
-                                android:elevation="3dp"
-                                android:gravity="center_vertical"
-                                android:orientation="horizontal">
-
-                                <ImageView
-                                    android:layout_width="14dp"
-                                    android:layout_height="14dp"
-                                    android:contentDescription="@string/map_instruction"
-                                    android:src="@drawable/ic_location"
-                                    app:tint="@color/accent_red" />
-
-                                <TextView
-                                    android:id="@+id/tvMapInstruction"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginStart="6dp"
-                                    android:text="@string/map_instruction"
-                                    android:textColor="@color/text_primary"
-                                    android:textSize="14sp"
-                                    android:textStyle="bold" />
-                            </LinearLayout>
-
-                            <!-- Bottom Coordinates Badge -->
-                            <TextView
-                                android:id="@+id/tvCoordinates"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_gravity="bottom|start"
-                                android:layout_margin="10dp"
-                                android:background="@drawable/bg_map_badge"
-                                android:elevation="3dp"
-                                android:text="@string/coordinates_default"
-                                android:textColor="@color/text_secondary"
-                                android:textSize="14sp" />
-
-                            <!-- FAB to Center Real GPS Location -->
-                            <com.google.android.material.floatingactionbutton.FloatingActionButton
-                                android:id="@+id/fabMyLocation"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_gravity="bottom|end"
-                                android:layout_margin="10dp"
-                                android:contentDescription="@string/btn_get_location"
-                                android:src="@drawable/ic_my_location"
-                                app:backgroundTint="@color/surface_card"
-                                app:elevation="4dp"
-                                app:fabCustomSize="48dp"
-                                app:maxImageSize="22dp"
-                                app:tint="@color/primary_blue" />
-                        </FrameLayout>
-                    </com.google.android.material.card.MaterialCardView>
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginBottom="8dp"
-                        android:text="@string/osm_attribution"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="14sp" />
 
                     <!-- Real GPS Location Action Button -->
                     <com.google.android.material.button.MaterialButton
@@ -755,14 +782,14 @@
                         style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:minHeight="52dp"
+                        android:minHeight="@dimen/geo_control_height"
                         android:layout_marginBottom="12dp"
                         android:text="@string/btn_get_location"
                         android:textAllCaps="false"
                         android:textColor="@color/primary_blue"
-                        android:textSize="14sp"
-                        android:textStyle="bold"
-                        app:cornerRadius="10dp"
+                        android:textAppearance="@style/TextAppearance.GeoReport.Button"
+                        android:fontFamily="sans-serif-medium"
+                        app:cornerRadius="@dimen/geo_control_radius"
                         app:icon="@drawable/ic_my_location"
                         app:iconGravity="textStart"
                         app:iconPadding="8dp"
@@ -772,16 +799,25 @@
                         app:strokeWidth="1.2dp" />
 
                     <!-- Location Input with GPS Address -->
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:labelFor="@id/etLocation"
+                        android:text="@string/location_label"
+                        android:textColor="@color/text_primary"
+                        android:textAppearance="@style/TextAppearance.GeoReport.Body" />
+
                     <com.google.android.material.textfield.TextInputLayout
                         android:id="@+id/tilLocation"
                         style="@style/Widget.GeoReport.Input"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:hint="@string/location_label"
-                        app:boxCornerRadiusBottomEnd="12dp"
-                        app:boxCornerRadiusBottomStart="12dp"
-                        app:boxCornerRadiusTopEnd="12dp"
-                        app:boxCornerRadiusTopStart="12dp"
+                        android:layout_marginTop="8dp"
+                        app:hintEnabled="false"
+                        app:boxCornerRadiusBottomEnd="@dimen/geo_control_radius"
+                        app:boxCornerRadiusBottomStart="@dimen/geo_control_radius"
+                        app:boxCornerRadiusTopEnd="@dimen/geo_control_radius"
+                        app:boxCornerRadiusTopStart="@dimen/geo_control_radius"
                         app:startIconDrawable="@drawable/ic_report_marker"
                         app:startIconTint="@color/text_secondary">
 
@@ -796,24 +832,40 @@
                     </com.google.android.material.textfield.TextInputLayout>
 
                     <!-- Description Input -->
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:labelFor="@id/etDescription"
+                        android:text="@string/description_label"
+                        android:textColor="@color/text_primary"
+                        android:textAppearance="@style/TextAppearance.GeoReport.Body" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="@string/description_hint"
+                        android:textColor="@color/text_secondary"
+                        android:textAppearance="@style/TextAppearance.GeoReport.Secondary" />
+
                     <com.google.android.material.textfield.TextInputLayout
                         android:id="@+id/tilDescription"
                         style="@style/Widget.GeoReport.Input"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:hint="@string/description_label"
-                        app:boxCornerRadiusBottomEnd="12dp"
-                        app:boxCornerRadiusBottomStart="12dp"
-                        app:boxCornerRadiusTopEnd="12dp"
-                        app:boxCornerRadiusTopStart="12dp">
+                        app:hintEnabled="false"
+                        app:boxCornerRadiusBottomEnd="@dimen/geo_control_radius"
+                        app:boxCornerRadiusBottomStart="@dimen/geo_control_radius"
+                        app:boxCornerRadiusTopEnd="@dimen/geo_control_radius"
+                        app:boxCornerRadiusTopStart="@dimen/geo_control_radius">
 
                         <com.google.android.material.textfield.TextInputEditText
                             android:id="@+id/etDescription"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:gravity="top|start"
-                            android:hint="@string/description_hint"
                             android:inputType="textMultiLine"
                             android:lines="3"
                             android:maxLines="5"
@@ -824,35 +876,32 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
+            <LinearLayout android:id="@+id/confirmation" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone" />
+
             <!-- SUBMIT REPORT BUTTON -->
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnSubmitReport"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                    android:minHeight="52dp"
+                    android:minHeight="@dimen/geo_control_height"
                 android:text="@string/btn_submit_report"
                 android:textAllCaps="false"
                 android:textColor="@color/white"
-                android:textSize="16sp"
-                android:textStyle="bold"
-                app:backgroundTint="@color/primary_blue"
-                app:cornerRadius="14dp"
-                app:elevation="3dp"
+                android:textAppearance="@style/TextAppearance.GeoReport.Button"
+                android:fontFamily="sans-serif-medium"
+                app:backgroundTint="@color/primary_dark"
+                app:cornerRadius="@dimen/geo_control_radius"
+                app:elevation="0dp"
                 app:icon="@drawable/ic_send"
                 app:iconGravity="textStart"
                 app:iconPadding="8dp"
                 app:iconTint="@color/white" />
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center_horizontal"
-                android:layout_marginTop="12dp"
-                android:text="GeoREport • Red de Colaboración Ciudadana"
-                android:textColor="@color/text_secondary"
-                android:textSize="14sp" />
-
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
 
-</androidx.coordinatorlayout.widget.CoordinatorLayout>
+    </androidx.coordinatorlayout.widget.CoordinatorLayout>
+    <LinearLayout android:id="@+id/bottomBar" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" />
+</LinearLayout>

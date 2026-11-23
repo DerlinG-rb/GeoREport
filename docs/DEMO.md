@@ -1,5 +1,9 @@
 # GeoReport: administración, institución simulada y seguimiento
 
+> El acceso administrativo ahora usa un solo login y ya no solicita claves en el panel.
+> Consulte [ADMIN_LOGIN.md](ADMIN_LOGIN.md) para la preparación vigente por USB, las sesiones
+> y el envío de correos. Las referencias siguientes a introducir claves desde Android son históricas.
+
 Implementación sobre la aplicación existente: Kotlin, AppCompat/Material, vistas XML y vistas nativas, osmdroid, ubicación de Google Play, SQLite y preferencias privadas. No se sustituyó el proyecto. No hay backend principal ni sincronización de cuentas entre dispositivos. El administrador revisa los reportes del **mismo dispositivo/instalación**. La institución es un servicio separado de demostración en Python 3, sin dependencias externas.
 
 ## Ejecutar Android
@@ -25,7 +29,12 @@ python3 scripts/create_dev_user.py --email otro@demo.test --role CIUDADANO
 
 Se solicita la contraseña por entrada oculta y se exige confirmación. Use `--serial SERIAL` si hay varios dispositivos. El comando detiene la app, conserva usuarios existentes y escribe atómicamente el XML; rechaza sobrescribir cuentas. Las contraseñas se guardan con sal aleatoria y el hash iterado compatible con el proyecto. El registro público continúa disponible. Usuarios antiguos sin rol se migran a CIUDADANO al autenticar, sin cambiar su contraseña.
 
-**Límite del prototipo:** el registro autorizado de usuarios sigue siendo almacenamiento local privado. Se consulta en cada autorización; no se usa un rol de sesión almacenado aparte. No constituye una barrera segura frente a root, modificación del APK o manipulación del dispositivo. Para producción se debe trasladar `ReportService` y la identidad al servidor, verificar propiedad/rol allí y reemplazar la autenticación local. Las claves de demostración no sustituyen identidad individual en servidor.
+El registro público y el login de la app utilizan el servidor PostgreSQL. El rol lo
+determina la cuenta remota y el registro público solo crea ciudadanos. Android
+conserva una copia del perfil y una credencial cifrada; la reinstalación no elimina
+la cuenta remota. Las cuentas antiguas que nunca llegaron al servidor deben
+importarse antes de borrar la app o registrarse de nuevo. El historial completo
+y las fotografías siguen siendo locales. Consulte [POSTGRESQL.md](POSTGRESQL.md).
 
 ## API y portal
 
@@ -37,7 +46,7 @@ export GEOREPORT_PORTAL_TOKENS="$(python3 -c 'import json,secrets; print(json.du
 python3 institution/server.py --host 0.0.0.0 --port 8080
 ```
 
-En otra terminal puede iniciar el servicio solamente si conserva/exporta las mismas variables. No necesita instalación de paquetes. Por defecto, sin `--host`, escucha únicamente en `127.0.0.1`. Use `0.0.0.0` solo para pruebas en una red de confianza. El servidor de biblioteca estándar es de demostración, no un servidor de producción. El archivo `institution/received.sqlite3` mantiene las recepciones después de reiniciar; no lo elimine. Puede cambiarlo con `--database`.
+En otra terminal puede iniciar el servicio solamente si conserva/exporta las mismas variables. Requiere PostgreSQL y Psycopg 2; consulte [POSTGRESQL.md](POSTGRESQL.md). Por defecto, sin `--host`, escucha únicamente en `127.0.0.1`. Use `0.0.0.0` solo para pruebas en una red de confianza. El servidor de biblioteca estándar es de demostración, no un servidor de producción. PostgreSQL local (`postgresql:///georeport`) conserva los datos después de reiniciar. Puede cambiar la conexión con `GEOREPORT_DATABASE_URL` o `--database`. El SQLite anterior se conserva como respaldo histórico.
 
 Abra `http://localhost:8080` en el navegador. Consulte las variables **en su terminal privada** para copiar la clave correspondiente. Introduzca la clave de `obras-demo` o `ambiente-demo` en el portal; la clave determina la institución seleccionada y el servidor restringe listado y detalle a esa institución. Para cambiar, cierre sesión y use la otra clave. La clave de integración se introduce en el diálogo administrativo Android al enviar. No se persiste en preferencias ni se incorpora al APK. El portal mantiene su clave solo en memoria, limpia las evidencias al salir, y no usa almacenamiento local ni URLs con credenciales.
 
@@ -63,7 +72,7 @@ Todas las rutas de datos exigen `Authorization: Bearer CLAVE`. HTML/JS/CSS de ac
 
 POST incluye exclusivamente `report_id`, `category`, `description`, `location: {latitude, longitude}`, `created_at` ISO con zona, `photo` como `data:image/jpeg;base64,...` e `institution`. Requiere cabecera `Idempotency-Key: report_id:institution`. Valida categoría/destinatario, coordenadas finitas/rangos, campos, fecha y tamaño/formato JPEG. Los nombres/contactos/campos extra se rechazan. La app exporta una copia JPEG limitada y sin EXIF; conserva la fotografía original privada.
 
-SQLite impone unicidad `(report_id, institution)` dentro de una transacción. Un reintento idéntico devuelve exactamente el comprobante original; contenido distinto devuelve 409. La app fija destinatario al primer intento: ante resultado incierto reintenta con ese destinatario para evitar doble canalización. El estado sigue APROBADO si falla o se pierde la respuesta; CANALIZADO y comprobante se escriben juntos después de recibir confirmación. Cada intento registra fecha, destinatario y resultado/error. No se registran claves ni fotografías en logs.
+PostgreSQL impone unicidad `(report_id, institution)` dentro de una transacción. Un reintento idéntico devuelve exactamente el comprobante original; contenido distinto devuelve 409. La app fija destinatario al primer intento: ante resultado incierto reintenta con ese destinatario para evitar doble canalización. El estado sigue APROBADO si falla o se pierde la respuesta; CANALIZADO y comprobante se escriben juntos después de recibir confirmación. Cada intento registra fecha, destinatario y resultado/error. No se registran claves ni fotografías en logs.
 
 La API institucional valida el token de integración; no puede comprobar el estado de la base privada de Android. La autorización humana y el estado pertenecen al prototipo local. No hay endpoints públicos que permitan a ciudadanos cambiar estados.
 

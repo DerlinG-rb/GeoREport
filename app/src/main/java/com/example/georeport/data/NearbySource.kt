@@ -30,13 +30,17 @@ internal class NearbySource(private val store: ReportStore) {
                 }
             }
         }
+    /** Consulta todas las incidencias autorizadas para selección manual sin ubicación disponible. */
+    fun available(): List<PublicIncident> = read(" ORDER BY l.created_at DESC", emptyArray())
+
+    /** Calcula cercanía sin descartar por distancia reportes que podrían estar en el centro de la cámara. */
     fun nearby(lat: Double, lon: Double, radius: Int): List<NearbyIncident> {
         require(radius in listOf(100, 500, 1000)) { "Radio no válido" }
         val b = GeoProjection.bounds(lat, lon, radius)
         val longitude = if(b.west <= b.east) "l.longitude BETWEEN ? AND ?" else "(l.longitude >= ? OR l.longitude <= ?)"
         return read(" AND l.latitude BETWEEN ? AND ? AND $longitude", arrayOf(b.south.toString(),b.north.toString(),b.west.toString(),b.east.toString()))
             .map { NearbyIncident(it, GeoProjection.relative(lat, lon, it.latitude, it.longitude)) }
-            .filter { it.position.distance <= radius }.sortedWith(compareBy<NearbyIncident> { it.position.distance }.thenBy { it.incident.id }).take(20)
+            .filter { it.position.distance <= radius }.sortedWith(compareBy<NearbyIncident> { it.position.distance }.thenBy { it.incident.id })
     }
     fun detail(id: String): PublicIncident = read(" AND l.report_key=?", arrayOf(id)).singleOrNull()
         ?: error("La incidencia ya no está disponible para consulta compartida")

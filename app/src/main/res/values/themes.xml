@@ -1,7 +1,7 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <!-- A single light palette prevents dark defaults on the application's light surfaces. -->
     <style name="Theme.GeoREport" parent="Theme.Material3.Light.NoActionBar">
-        <item name="colorPrimary">@color/primary_blue</item>
+        <item name="colorPrimary">@color/primary_dark</item>
         <item name="colorPrimaryVariant">@color/primary_dark</item>
         <item name="colorOnPrimary">@color/white</item>
         <item name="colorSecondary">@color/primary_dark</item>
@@ -9,13 +9,14 @@
         <item name="colorOnPrimaryContainer">@color/primary_dark</item>
         <item name="colorSecondaryContainer">@color/primary_light</item>
         <item name="colorOnSecondaryContainer">@color/primary_dark</item>
-        <item name="colorSurfaceVariant">@color/bg_light</item>
+        <item name="colorSurfaceVariant">@color/mock_panel</item>
         <item name="colorOnSurfaceVariant">@color/text_secondary</item>
-        <item name="colorOutline">@color/text_secondary</item>
+        <item name="colorOutline">@color/input_border</item>
         <item name="colorOutlineVariant">@color/stroke_light</item>
         <item name="textInputStyle">@style/Widget.GeoReport.Input</item>
         <item name="colorOnSecondary">@color/white</item>
         <item name="colorSurface">@color/surface_card</item>
+        <item name="colorSurfaceContainer">@color/mock_panel</item>
         <item name="colorOnSurface">@color/text_primary</item>
         <item name="android:colorBackground">@color/bg_light</item>
         <item name="colorOnBackground">@color/text_primary</item>
@@ -24,8 +25,15 @@
         <item name="android:textColorSecondary">@color/text_secondary</item>
         <item name="android:textColorHint">@color/text_secondary</item>
         <item name="colorControlNormal">@color/text_secondary</item>
-        <item name="android:fontFamily">sans</item>
-        <item name="fontFamily">sans</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="fontFamily">sans-serif</item>
+        <item name="materialCardViewStyle">@style/Widget.GeoReport.Card</item>
+        <item name="toolbarStyle">@style/Widget.GeoReport.Toolbar</item>
+        <item name="textAppearanceBodyLarge">@style/TextAppearance.GeoReport.Body</item>
+        <item name="textAppearanceBodyMedium">@style/TextAppearance.GeoReport.Secondary</item>
+        <item name="textAppearanceTitleLarge">@style/TextAppearance.GeoReport.Section</item>
+        <item name="textAppearanceLabelLarge">@style/TextAppearance.GeoReport.Button</item>
+        <item name="colorOnError">@color/white</item>
         <item name="materialButtonStyle">@style/Widget.GeoReport.Button</item>
         <item name="android:windowBackground">@color/bg_light</item>
         <item name="android:statusBarColor">@color/bg_light</item>

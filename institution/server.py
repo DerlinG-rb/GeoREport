@@ -1,5 +1,14 @@
-"""Institution simulation, standard-library only. No official integrations."""
+"""Institution simulation with local PostgreSQL storage. No official integrations."""
 import argparse
+import threading
+try:
+    from .moderation import Moderation, ModerationError
+except ImportError:
+    from moderation import Moderation, ModerationError
+try:
+    from .database import connect, database_url
+except ImportError:
+    from database import connect, database_url
 import base64
 import hashlib
 import hmac
@@ -7,15 +16,15 @@ import json
 import math
 import os
 from pathlib import Path
-import sqlite3
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from datetime import datetime, timezone
 from uuid import uuid4
 
 CATEGORIES = ["Bache / Vía en mal estado", "Falla de alumbrado público", "Basura / Escombros acumulados", "Fuga de agua / Alcantarillado", "Árbol / Rama con riesgo de caída", "Semáforo o señalización averiada", "Cableado / Poste con riesgo eléctrico", "Otro tipo de incidencia urbana"]
+CATEGORIES += ['Baches y daños en la calzada', 'Aceras dañadas', 'Alumbrado público averiado', 'Basura acumulada', 'Contenedores dañados o desbordados', 'Fugas de agua', 'Alcantarillas obstruidas o sin tapa', 'Inundaciones', 'Deslizamientos o derrumbes', 'Árboles caídos o ramas peligrosas', 'Cables caídos o postes dañados', 'Señalización vial dañada', 'Semáforos averiados', 'Obstáculos en vías o aceras', 'Daños en parques o mobiliario público', 'Vertidos o contaminación', 'Otros']
 INSTITUTIONS = [
-    {"id": "obras-demo", "name": "Obras Urbanas — DEMOSTRACIÓN", "categories": [CATEGORIES[i] for i in (0, 1, 5, 6, 7)]},
-    {"id": "ambiente-demo", "name": "Ambiente y Agua — DEMOSTRACIÓN", "categories": [CATEGORIES[i] for i in (2, 3, 4, 7)]},
+    {"id": "obras-demo", "name": "Obras Urbanas — DEMOSTRACIÓN", "categories": [CATEGORIES[i] for i in (0, 1, 5, 6, 7)] + CATEGORIES[8:]},
+    {"id": "ambiente-demo", "name": "Ambiente y Agua — DEMOSTRACIÓN", "categories": [CATEGORIES[i] for i in (2, 3, 4, 7)] + CATEGORIES[8:]},
 ]
 MAX_BODY = 30 * 1024 * 1024
 
@@ -33,7 +42,7 @@ class Repository:
                 payload TEXT NOT NULL, digest TEXT NOT NULL,
                 UNIQUE(report_id, institution))''')
     def connect(self):
-        return sqlite3.connect(self.path, timeout=15)
+        return connect(self.path)
     def receive(self, data, key):
         required = ('report_id', 'category', 'description', 'location', 'created_at', 'photo', 'institution')
         if not isinstance(data, dict) or any(k not in data for k in required):
@@ -94,6 +103,8 @@ class Repository:
 
 
 def handler(repository, integration_token, portal_tokens):
+    """Construye rutas de recepción y moderación con autoridades independientes."""
+    moderation = Moderation(repository.path)
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
             pass # Do not log credentials or citizen evidence.
@@ -114,9 +125,55 @@ def handler(repository, integration_token, portal_tokens):
             for institution, secret in portal_tokens.items():
                 if hmac.compare_digest(token, secret):
                     return 'institution', institution
-            raise ApiError(401, 'Acceso de demostración requerido')
-        def do_GET(self):
             try:
+                actor = moderation.authenticate(token)
+                moderation.admin(actor)
+                return 'integration', None
+            except ModerationError:
+                pass
+            raise ApiError(401, 'Acceso de demostración requerido')
+        def moderation_request(self, post=False):
+            """Autentica cada operación y limita los campos antes de entrar en la transacción."""
+            actor = moderation.authenticate(self.headers.get('Authorization', '').removeprefix('Bearer '))
+            parts = self.path.strip('/').split('/')
+            data = None
+            if post:
+                length = int(self.headers.get('Content-Length', '0'))
+                if not 0 < length <= 16384:
+                    raise ModerationError(413, 'Petición demasiado grande')
+                self.connection.settimeout(20)
+                data = json.loads(self.rfile.read(length))
+                if not isinstance(data, dict):
+                    raise ModerationError(400, 'Se requiere un objeto JSON')
+            if self.path == '/moderation/inbox' and not post:
+                return self.reply(200, moderation.inbox(actor))
+            if len(parts) == 4 and parts[:2] == ['moderation', 'inbox'] and parts[3] == 'read' and post and data == {}:
+                return self.reply(200, moderation.read_notification(actor, parts[2]))
+            if self.path == '/moderation/profile':
+                return self.reply(200, moderation.update_profile(actor, data) if post else moderation.profile(actor))
+            if self.path == '/moderation/session' and not post:
+                return self.reply(200, actor)
+            if self.path == '/moderation/logout' and post:
+                moderation.logout(self.headers.get('Authorization', '').removeprefix('Bearer '))
+                return self.reply(200, {'ok': True})
+            if self.path == '/moderation/import' and post:
+                return self.reply(200, moderation.import_report(actor, data, CATEGORIES))
+            if self.path == '/moderation/reports' and post:
+                return self.reply(200, moderation.sync(actor, data, CATEGORIES))
+            if len(parts) == 3 and parts[:2] == ['moderation', 'reports'] and not post:
+                return self.reply(200, moderation.status(actor, parts[2]))
+            if len(parts) == 4 and parts[:2] == ['moderation', 'reports'] and post:
+                if parts[3] == 'decision':
+                    return self.reply(200, moderation.decide(actor, parts[2], data))
+                if parts[3] == 'retry' and data == {}:
+                    return self.reply(200, moderation.retry(actor, parts[2]))
+            raise ModerationError(404, 'Ruta no encontrada')
+
+        def do_GET(self):
+            """Consulta rutas públicas o autenticadas según la autoridad correspondiente."""
+            try:
+                if self.path.startswith("/moderation/"):
+                    return self.moderation_request()
                 if self.path in ('/', '/portal.js', '/style.css'):
                     name = {'/': 'index.html', '/portal.js': 'portal.js', '/style.css': 'style.css'}[self.path]
                     kind = {'/': 'text/html', '/portal.js': 'text/javascript', '/style.css': 'text/css'}[self.path]
@@ -133,12 +190,24 @@ def handler(repository, integration_token, portal_tokens):
                 raise ApiError(404, 'Ruta no encontrada')
             except (BrokenPipeError, ConnectionResetError):
                 pass # Client may retry after a committed reception.
-            except ApiError as e:
+            except (ApiError, ModerationError) as e:
                 self.reply(e.status, {'error': e.message})
             except Exception:
                 self.reply(500, {'error': 'Error de almacenamiento; reintente'})
         def do_POST(self):
+            """Recibe reportes o decisiones sin mezclar credenciales de integración y de cuentas."""
             try:
+                if self.path in ('/moderation/login', '/moderation/register'):
+                    length = int(self.headers.get('Content-Length', '0'))
+                    if not 0 < length <= 16384:
+                        raise ModerationError(413, 'Petición demasiado grande')
+                    self.connection.settimeout(20)
+                    data = json.loads(self.rfile.read(length))
+                    if self.path == '/moderation/register':
+                        return self.reply(201, moderation.register(data))
+                    return self.reply(200, moderation.login(data))
+                if self.path.startswith("/moderation/"):
+                    return self.moderation_request(post=True)
                 role, _ = self.auth()
                 if role != 'integration':
                     raise ApiError(403, 'Solo la integración puede enviar')
@@ -155,7 +224,7 @@ def handler(repository, integration_token, portal_tokens):
                 self.reply(201 if created else 200, receipt)
             except (BrokenPipeError, ConnectionResetError):
                 pass # Client may retry after a committed reception.
-            except ApiError as e:
+            except (ApiError, ModerationError) as e:
                 self.reply(e.status, {'error': e.message})
             except (ValueError, UnicodeError):
                 self.reply(400, {'error': 'JSON inválido'})
@@ -165,10 +234,11 @@ def handler(repository, integration_token, portal_tokens):
 
 
 def main():
+    """Inicia HTTP y el procesador durable de notificaciones en segundo plano."""
     parser = argparse.ArgumentParser()
     parser.add_argument('--host', default='127.0.0.1')
     parser.add_argument('--port', type=int, default=8080)
-    parser.add_argument('--database', default='institution/received.sqlite3')
+    parser.add_argument('--database', default=database_url())
     args = parser.parse_args()
     token = os.environ.get('GEOREPORT_INTEGRATION_TOKEN', '')
     portals = json.loads(os.environ.get('GEOREPORT_PORTAL_TOKENS', '{}'))
@@ -177,7 +247,15 @@ def main():
         parser.error('Configure tokens distintos de al menos 24 caracteres; consulte docs/DEMO.md')
     server = ThreadingHTTPServer((args.host, args.port), handler(Repository(args.database), token, portals))
     print(f'Institución simulada — demostración académica: http://{args.host}:{args.port}', flush=True)
-    server.serve_forever()
+    stop = threading.Event()
+    worker = threading.Thread(target=Moderation(args.database).run, args=(stop,), daemon=True)
+    worker.start()
+    try:
+        server.serve_forever()
+    finally:
+        stop.set()
+        worker.join(timeout=35)
+        server.server_close()
 
 if __name__ == '__main__':
     main()

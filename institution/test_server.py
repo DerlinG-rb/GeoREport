@@ -1,3 +1,4 @@
+from institution.test_database import isolated_database
 import copy
 import json
 import tempfile
@@ -14,7 +15,7 @@ from institution.server import Repository, handler, CATEGORIES, ApiError
 class ApiTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.path = Path(self.tmp.name) / 'received.db'
+        self.path = isolated_database(self, self.tmp.name)
         self.repo = Repository(self.path)
         self.integration = 'integration-test-token-123456'
         self.portal = 'institution-test-token-123456'

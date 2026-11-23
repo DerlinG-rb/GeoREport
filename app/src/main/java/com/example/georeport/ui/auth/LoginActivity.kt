@@ -10,7 +10,12 @@ import com.example.georeport.R
 import com.example.georeport.data.AuthValidator
 import com.example.georeport.data.UserStore
 import com.example.georeport.databinding.ActivityLoginBinding
-import com.example.georeport.ui.home.HomeActivity
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
+import com.example.georeport.data.ModerationClient
 
 class LoginActivity : AppCompatActivity() {
 
@@ -34,9 +39,12 @@ class LoginActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
 
         userStore = UserStore(this)
-        userStore.sessionIdentity()?.let {
-            com.example.georeport.ui.common.SessionNavigation.route(this)
-            return
+        userStore.sessionIdentity()?.let { (email, _) ->
+            if (ModerationClient.connected(email)) {
+                com.example.georeport.ui.common.SessionNavigation.route(this)
+                return
+            }
+            userStore.clearSession()
         }
 
         binding = ActivityLoginBinding.inflate(layoutInflater)
@@ -44,6 +52,9 @@ class LoginActivity : AppCompatActivity() {
 
         fitScreenContent(binding.root)
         setupListeners()
+        if (savedInstanceState == null && intent.getBooleanExtra("register", false)) {
+            registerLauncher.launch(Intent(this, RegisterActivity::class.java))
+        }
     }
 
     private fun setupListeners() {
@@ -80,22 +91,28 @@ class LoginActivity : AppCompatActivity() {
                 binding.tilPassword.error = getString(R.string.msg_field_required)
                 binding.etPassword.requestFocus()
             }
-            !userStore.isEmailRegistered(email) -> {
-                binding.tilEmail.error = getString(R.string.msg_email_not_registered)
-                binding.etEmail.requestFocus()
-            }
-            !userStore.login(email, password) -> {
-                binding.tilPassword.error = getString(R.string.msg_wrong_password)
-                binding.etPassword.requestFocus()
-            }
             else -> {
-                userStore.saveSession(email)
-                openHome(email)
+                binding.btnLogin.isEnabled = false
+                binding.tvGoToRegister.isEnabled = false
+                lifecycleScope.launch {
+                    try {
+                        withContext(Dispatchers.IO) { userStore.loginServer(email, password) }
+                        binding.etPassword.text?.clear()
+                        com.example.georeport.ui.common.SessionNavigation.route(this@LoginActivity)
+                    } catch (e: CancellationException) {
+                        userStore.clearSession()
+                        throw e
+                    } catch (e: Exception) {
+                        userStore.clearSession()
+                        binding.root.showFeedback(e.message ?: "No se pudo conectar con el servidor. Revisa tu conexión")
+                    } finally {
+                        binding.btnLogin.isEnabled = true
+                        binding.tvGoToRegister.isEnabled = true
+                    }
+                }
             }
         }
     }
 
-    private fun openHome(email: String) {
-        com.example.georeport.ui.common.SessionNavigation.route(this)
-    }
+
 }

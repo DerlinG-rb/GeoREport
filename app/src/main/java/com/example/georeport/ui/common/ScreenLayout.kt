@@ -11,8 +11,10 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.doOnAttach
 import com.example.georeport.R
 
+data class UsableWindow(val widthDp: Int, val heightDp: Int, val keyboardVisible: Boolean)
+
 /** Keep forms inside the usable window, including when resized or the keyboard opens. */
-fun AppCompatActivity.fitScreenContent(root: View) {
+fun AppCompatActivity.fitScreenContent(root: View, onWindowChanged: (UsableWindow) -> Unit = {}) {
     // All three screens use a light background, also in the current night theme.
     enableEdgeToEdge(
         statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.DKGRAY),
@@ -29,6 +31,7 @@ fun AppCompatActivity.fitScreenContent(root: View) {
     val initialBottom = root.paddingBottom
     val maxWidth = resources.getDimensionPixelSize(R.dimen.screen_content_max_width)
 
+    var lastWindow: UsableWindow? = null
     ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
         val safe = insets.getInsets(
             WindowInsetsCompat.Type.systemBars() or
@@ -43,11 +46,24 @@ fun AppCompatActivity.fitScreenContent(root: View) {
             initialRight + safe.right + extra - extra / 2,
             initialBottom + safe.bottom
         )
+        if (view.width > 0 && view.height > 0) {
+            val density = view.resources.displayMetrics.density
+            val usableHeight = (view.height - safe.top - safe.bottom - initialTop - initialBottom).coerceAtLeast(0)
+            val window = UsableWindow(
+                (minOf(availableWidth, maxWidth) / density).toInt(),
+                (usableHeight / density).toInt(),
+                insets.isVisible(WindowInsetsCompat.Type.ime())
+            )
+            if (lastWindow != window) {
+                lastWindow = window
+                onWindowChanged(window)
+            }
+        }
         // The root has already accounted for these spaces; do not apply them twice.
         WindowInsetsCompat.CONSUMED
     }
-    root.addOnLayoutChangeListener { view, left, _, right, _, oldLeft, _, oldRight, _ ->
-        if (right - left != oldRight - oldLeft) ViewCompat.requestApplyInsets(view)
+    root.addOnLayoutChangeListener { view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+        if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) ViewCompat.requestApplyInsets(view)
     }
     root.doOnAttach { ViewCompat.requestApplyInsets(it) }
 }

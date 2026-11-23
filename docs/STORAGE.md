@@ -1,11 +1,13 @@
-# Almacenamiento local
+# Almacenamiento de la app
+
+- Cuentas y perfiles: PostgreSQL del servidor. Registro y login se realizan mediante la API; el registro público crea ciudadanos. Android guarda en `georeport_users` una copia del perfil y el correo de sesión, sin la contraseña ni su hash para cuentas remotas. El token se guarda cifrado con Android Keystore. Al reinstalar se vuelve a iniciar sesión contra el servidor y se recupera el perfil.
 
 - Reportes: SQLite privado (`georeport_reports.db`). Cada inserción es durable e incremental; las fotos se consultan por un índice. La primera apertura migra el JSON anterior en una transacción. Si el JSON está corrupto, se conserva y el guardado falla; no se reemplaza por una colección vacía.
 - Evidencias: `filesDir/report_photos`. Se importan mediante el selector del sistema, sin permisos generales de almacenamiento. Se conservan los originales, incluidos sus metadatos. Límite de 20 MiB y 100 megapíxeles por imagen; la vista previa se decodifica con muestreo hasta 1280 píxeles de lado mayor y aplica la orientación EXIF sin modificar el original. La copia se escribe primero como `.pending` y se renombra al terminar con la extensión detectada del contenido, no la proporcionada por el usuario. Copia, lectura y guardado de reportes se realizan fuera del hilo de interfaz.
 - Cámara: `cacheDir/camera_photos`. Es el único directorio expuesto por FileProvider, que no está exportado. Las capturas temporales se eliminan tras importarlas o cancelar. Los archivos parciales también se eliminan si la importación falla.
 - Al reemplazar o quitar una foto se consulta primero si pertenece a un reporte. Los borradores y capturas sin uso de más de 24 horas se limpian al abrir la pantalla; se protege la selección restaurada. Los reportes guardados no se purgan automáticamente.
 - Mapas: caché interna descartable, con límite configurado de 64 MiB y objetivo de reducción de 48 MiB. No se guardan evidencias en almacenamiento externo compartido.
-- Copias automáticas: desactivadas y excluidas también de transferencia entre dispositivos para impedir que se copien usuarios, sesiones, coordenadas y fotos. Los datos locales se pierden al desinstalar o borrar los datos de la aplicación. No hay sincronización remota ni exportación implementada.
+- Copias automáticas: desactivadas y excluidas también de transferencia entre dispositivos para impedir que se copien usuarios, sesiones, coordenadas y fotos. Los datos locales se pierden al desinstalar o borrar los datos de la aplicación. El historial completo y las fotografías no se recuperan automáticamente del servidor.
 
 La protección de los archivos se basa en el sandbox privado de Android; no se añade cifrado propio a la base de datos ni a las fotos.
 
@@ -27,6 +29,13 @@ Con un dispositivo de pruebas conectado: `./gradlew.bat :app:connectedDebugAndro
 La base SQLite ahora incluye identificadores estables y las tablas `workflow`,
 `events` y `attempts`; la migración desde v1 conserva todos los reportes y fotografías.
 La interfaz consulta/escribe mediante `ReportService`, que aplica identidad,
-propiedad y transiciones. Los usuarios conservan el almacenamiento existente con
-rol persistente (los anteriores se consideran CIUDADANO). Consulte [DEMO.md](DEMO.md)
+propiedad y transiciones. Las cuentas nuevas utilizan registro y autenticación en PostgreSQL; las cuentas
+locales antiguas se pueden importar desde el ordenador si todavía existen. Consulte [DEMO.md](DEMO.md)
 para autorización local, inicialización administrativa, API y límites del prototipo.
+
+## Servidor PostgreSQL
+
+La API Python almacena cuentas remotas, metadatos de moderación, decisiones,
+notificaciones, lecturas y recepciones institucionales en PostgreSQL local.
+Consulte [POSTGRESQL.md](POSTGRESQL.md) para conexión, migración y respaldos.
+El almacenamiento Android descrito arriba se conserva.
