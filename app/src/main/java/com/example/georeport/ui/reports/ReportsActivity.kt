@@ -44,6 +44,8 @@ class ReportsActivity : AppCompatActivity() {
     private var usableWindow: UsableWindow? = null
     private lateinit var toolbarHost: LinearLayout
     private lateinit var content: LinearLayout
+    private lateinit var toolbarHost: LinearLayout
+    private lateinit var reportScroll: ScrollView
     private lateinit var status: TextView
     private lateinit var body: LinearLayout
     private var selectedId: String? = null
@@ -130,6 +132,8 @@ class ReportsActivity : AppCompatActivity() {
     private fun scaffold() {
         clearListPhotos()
         content.removeAllViews()
+        reportScroll.scrollTo(0, 0)
+        toolbarHost.removeAllViews()
         val toolbar = MaterialToolbar(this).apply {
             title = when {
                 selectedId != null && deliveries -> "Derivación y seguimiento"
@@ -634,13 +638,30 @@ class ReportsActivity : AppCompatActivity() {
             addView(designText("Referencia: ${report.id}", 14f))
         })
         if(admin) {
-            text(body, "Remitente: ${report.userEmail}")
-            val visibility = withContext(Dispatchers.IO) { service.visibility(report.id) }
-            text(body, "Consulta compartida en RA: ${if(visibility.enabled) "autorizada" else "desactivada"}")
-            if(row.state in listOf(ReportState.APROBADO, ReportState.CANALIZADO)) {
-                button(body, if(visibility.enabled) "Editar descripción pública" else "Autorizar consulta compartida en RA") { share(report.id, visibility.description) }
+            val management = panel(body)
+            text(management, "Gestionar incidencia", 22f)
+            text(management, "Remitente: ${report.userEmail}", 14f)
+            text(management, "Siguiente acción", 16f)
+            when(row.state) {
+                ReportState.ENVIADO -> button(management, "Iniciar revisión") { update(report.id, ReportState.EN_VALIDACION) }
+                ReportState.EN_VALIDACION -> {
+                    button(management, "Aprobar reporte") { update(report.id, ReportState.APROBADO) }
+                    button(management, "Rechazar con motivo") { reject(report.id) }.apply {
+                        applyGeoSecondaryButton()
+                        setTextColor(ContextCompat.getColor(this@ReportsActivity, R.color.accent_red))
+                    }
+                }
+                ReportState.APROBADO -> button(management, "Enviar a institución simulada") { credentials(row) }
+                ReportState.CANALIZADO -> button(management, "Marcar como resuelto") { update(report.id, ReportState.RESUELTO) }
+                else -> text(management, "Este reporte ya no tiene acciones pendientes.", 14f)
             }
-            if(visibility.enabled) button(body, "Retirar autorización de RA") { perform({ service.setSharedVisibility(report.id, false) }) }
+            val visibility = withContext(Dispatchers.IO) { service.visibility(report.id) }
+            text(management, "Visibilidad en realidad aumentada", 20f)
+            text(management, if(visibility.enabled) "Visible para otras cuentas de esta instalación" else "No compartido", 14f)
+            if(row.state in listOf(ReportState.APROBADO, ReportState.CANALIZADO)) {
+                button(management, if(visibility.enabled) "Editar resumen público" else "Autorizar publicación en RA") { share(report.id, visibility.description) }.applyGeoSecondaryButton()
+            }
+            if(visibility.enabled) button(management, "Retirar autorización de RA") { perform({ service.setSharedVisibility(report.id, false) }) }.applyGeoSecondaryButton()
         }
         body.addView(designPanel {
             addView(designText("Entidad", 17f))
@@ -750,7 +771,7 @@ class ReportsActivity : AppCompatActivity() {
     }
     private fun share(id: String, current: String) {
         val input = TextInputEditText(this).apply {
-            hint = "Descripción pública sin datos personales"; contentDescription = hint
+            hint = "Resumen público"; contentDescription = hint
             minLines = 3; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
             filters = arrayOf(android.text.InputFilter.LengthFilter(1000)); setText(current)
         }

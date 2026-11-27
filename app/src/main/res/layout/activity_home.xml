@@ -165,7 +165,8 @@
                         </FrameLayout>
 
                         <LinearLayout
-                            android:layout_width="match_parent"
+                            android:layout_width="0dp"
+                            android:layout_weight="1"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="12dp"
                             android:orientation="vertical">
@@ -560,7 +561,8 @@
                         </FrameLayout>
 
                         <LinearLayout
-                            android:layout_width="match_parent"
+                            android:layout_width="0dp"
+                            android:layout_weight="1"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="12dp"
                             android:orientation="vertical">
@@ -687,6 +689,8 @@
 
                         <com.google.android.material.textfield.MaterialAutoCompleteTextView
                             android:id="@+id/actvIncidentCategory"
+                            android:minHeight="56dp"
+                            android:paddingVertical="16dp"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:inputType="none"
@@ -736,7 +740,8 @@
                         </FrameLayout>
 
                         <LinearLayout
-                            android:layout_width="match_parent"
+                            android:layout_width="0dp"
+                            android:layout_weight="1"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="12dp"
                             android:orientation="vertical">
@@ -822,10 +827,11 @@
                         app:startIconTint="@color/text_secondary">
 
                         <com.google.android.material.textfield.TextInputEditText
+                        style="@style/Widget.GeoReport.EditText"
                             android:id="@+id/etLocation"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:hint="@string/location_hint"
+                            android:minLines="1"
                             android:inputType="textPostalAddress"
                             android:textColor="@color/text_primary"
                             android:textSize="16sp" />
@@ -862,12 +868,13 @@
                         app:boxCornerRadiusTopStart="@dimen/geo_control_radius">
 
                         <com.google.android.material.textfield.TextInputEditText
+                        style="@style/Widget.GeoReport.EditText"
                             android:id="@+id/etDescription"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:gravity="top|start"
                             android:inputType="textMultiLine"
-                            android:lines="3"
+                            android:paddingTop="16dp"
                             android:maxLines="5"
                             android:textColor="@color/text_primary"
                             android:textSize="16sp" />

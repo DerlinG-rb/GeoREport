@@ -38,6 +38,7 @@ class NearbyActivity : AppCompatActivity(), SensorEventListener, LocationListene
     private lateinit var locations: LocationManager
     private lateinit var texture: TextureView
     private lateinit var overlay: Markers
+    private lateinit var permissionButton: MaterialButton
     private lateinit var status: TextView
     private lateinit var dataStatus: TextView
     private lateinit var list: LinearLayout
@@ -239,7 +240,7 @@ class NearbyActivity : AppCompatActivity(), SensorEventListener, LocationListene
                 runCatching {
                     locations.requestLocationUpdates(provider, 1500L, 2f, this)
                     locations.getLastKnownLocation(provider)?.let { onLocationChanged(it) }
-                }.onFailure { locationMessage = "No se pudo obtener la ubicación. Pulsa Actualizar / Reintentar." }
+                }.onFailure { locationMessage = "No se pudo obtener la ubicación. Pulsa Actualizar." }
             }
         } else { position = null; locationMessage = "Permiso de ubicación denegado. Concédelo para buscar incidencias reales cercanas." }
         if(granted(Manifest.permission.CAMERA)) { if(texture.isAvailable) openCamera() }
@@ -274,6 +275,17 @@ class NearbyActivity : AppCompatActivity(), SensorEventListener, LocationListene
     }
     /** Presenta avisos breves y oculta marcadores cuando la precisión es insuficiente. */
     private fun updateStatus() {
+        if (lastDisplayRotation != rotation()) {
+            lastDisplayRotation = rotation()
+            transformPreview()
+        }
+        val needsPermission = !granted(Manifest.permission.CAMERA) ||
+            (!granted(Manifest.permission.ACCESS_FINE_LOCATION) && !granted(Manifest.permission.ACCESS_COARSE_LOCATION))
+        permissionButton.visibility = if (needsPermission) View.VISIBLE else View.GONE
+        findViewById<TextView>(R.id.nearbyPreviewMessage).apply {
+            visibility = if (previewReady) View.GONE else View.VISIBLE
+            text = cameraMessage
+        }
         val here = goodPosition()
         when {
             !granted(Manifest.permission.CAMERA) ->
@@ -380,7 +392,7 @@ class NearbyActivity : AppCompatActivity(), SensorEventListener, LocationListene
     private fun summary(id: String) {
         lifecycleScope.launch {
             try {
-                val incident = withContext(Dispatchers.IO) { service.sharedDetail(id) }
+                val incident = withContext(Dispatchers.IO) { service.nearbyDetail(id) }
                 if(!active) return@launch
                 val here = position
                 val d = here?.let { GeoProjection.relative(it.latitude,it.longitude,incident.latitude,incident.longitude).distance }
@@ -402,21 +414,24 @@ class NearbyActivity : AppCompatActivity(), SensorEventListener, LocationListene
         if(!active) return
         if(lastDisplayRotation != rotation()) { lastDisplayRotation = rotation(); transformPreview() }
         reliable = event.accuracy >= SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM
+        val elapsed = if (orientationAt == 0L) 0.0 else (event.timestamp - orientationAt) / 1_000_000_000.0
         orientationAt = event.timestamp
-        if(!reliable) { overlay.invalidate(); return }
+        if(!reliable) { quaternion = null; overlay.invalidate(); return }
         val next = FloatArray(4)
         SensorManager.getQuaternionFromVector(next, event.values)
         val last = quaternion
-        if(last == null) quaternion = next else {
+        if(last == null || elapsed <= 0 || elapsed > .5) quaternion = next else {
             val sign = if(last.indices.sumOf { (last[it]*next[it]).toDouble() } < 0) -1 else 1
-            for(i in last.indices) last[i] = last[i] * .82f + next[i] * sign * .18f
+            // Same response time across devices with different sensor rates.
+            val blend = (1.0 - exp(-elapsed / .08)).toFloat()
+            for(i in last.indices) last[i] = last[i] * (1f - blend) + next[i] * sign * blend
             val norm = sqrt(last.sumOf { (it*it).toDouble() }).toFloat()
             if(norm <= 0 || !norm.isFinite()) { reliable = false; return }
             for(i in last.indices) last[i] /= norm
         }
         val q = quaternion!!
         SensorManager.getRotationMatrixFromVector(matrix, floatArrayOf(q[1],q[2],q[3],q[0]))
-        overlay.invalidate() // No database or network access on sensor events.
+        overlay.postInvalidateOnAnimation() // Draw on the display cadence, without I/O.
     }
     /** Actualiza la fiabilidad comunicada por el sensor. */
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) { reliable = accuracy >= SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM }
@@ -559,8 +574,9 @@ class NearbyActivity : AppCompatActivity(), SensorEventListener, LocationListene
             val boxHeight = max(56*density, 2*line + 16*density)
             val half = min(150*density, width/2f)
             val swapped = ((sensorOrientation - rotation()*90 + 360)%360) % 180 != 0
-            val bufferW = if(swapped) previewHeight.toDouble() else previewWidth.toDouble()
-            val bufferH = if(swapped) previewWidth.toDouble() else previewHeight.toDouble()
+            val (orientedW, orientedH) = orientedPreviewSize()
+            val bufferW = orientedW.toDouble()
+            val bufferH = orientedH.toDouble()
             val scale = max(width/bufferW, height/bufferH)
             val fx = (if(swapped) focalY else focalX) * bufferW * scale / width
             val fy = (if(swapped) focalX else focalY) * bufferH * scale / height
