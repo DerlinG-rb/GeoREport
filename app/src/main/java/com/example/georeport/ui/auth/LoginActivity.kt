@@ -1,7 +1,9 @@
 package com.example.georeport.ui.auth
 
+import android.content.DialogInterface
 import android.content.Intent
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.example.georeport.ui.common.fitScreenContent
@@ -10,8 +12,11 @@ import com.example.georeport.data.AuthValidator
 import com.example.georeport.data.ServerException
 import com.example.georeport.data.UserStore
 import com.example.georeport.databinding.ActivityLoginBinding
+import com.example.georeport.databinding.DialogPasswordRecoveryBinding
+import com.example.georeport.databinding.DialogPasswordResetCodeBinding
 import com.example.georeport.ui.common.FeedbackTone
 import com.example.georeport.ui.common.connectionFeedback
+import com.example.georeport.ui.common.geoAlertDialog
 import com.example.georeport.ui.common.showFeedback
 import com.example.georeport.ui.common.showFeedbackDialog
 import androidx.lifecycle.lifecycleScope
@@ -75,8 +80,145 @@ class LoginActivity : AppCompatActivity() {
         }
 
         binding.tvForgotPassword.setOnClickListener {
-            binding.root.showFeedback(R.string.msg_forgot_password_info, FeedbackTone.INFO)
+            showPasswordRecovery()
         }
+    }
+
+    private fun showPasswordRecovery() {
+        val recovery = DialogPasswordRecoveryBinding.inflate(layoutInflater)
+        recovery.recoveryEmail.setText(binding.etEmail.text?.toString()?.trim().orEmpty())
+        val dialog = geoAlertDialog()
+            .setTitle(R.string.password_recovery_title)
+            .setView(recovery.root)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setNeutralButton(R.string.password_recovery_have_code, null)
+            .setPositiveButton(R.string.password_recovery_send, null)
+            .create()
+        dialog.setOnShowListener {
+            val send = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
+            val cancel = dialog.getButton(DialogInterface.BUTTON_NEGATIVE)
+            val haveCode = dialog.getButton(DialogInterface.BUTTON_NEUTRAL)
+            fun recoveryEmail(): String? {
+                val email = recovery.recoveryEmail.text?.toString()?.trim().orEmpty()
+                if (!AuthValidator.isValidEmail(email)) {
+                    recovery.recoveryEmailLayout.error = getString(R.string.msg_email_invalid)
+                    return null
+                }
+                recovery.recoveryEmailLayout.error = null
+                return email
+            }
+            haveCode.setOnClickListener {
+                val email = recoveryEmail() ?: return@setOnClickListener
+                dialog.dismiss()
+                showPasswordResetCode(email, requested = false)
+            }
+            send.setOnClickListener {
+                val email = recoveryEmail() ?: return@setOnClickListener
+                send.isEnabled = false
+                cancel.isEnabled = false
+                haveCode.isEnabled = false
+                recovery.recoveryEmail.isEnabled = false
+                dialog.setCancelable(false)
+                lifecycleScope.launch {
+                    try {
+                        withContext(Dispatchers.IO) { ModerationClient.requestPasswordReset(email) }
+                        dialog.dismiss()
+                        showPasswordResetCode(email, requested = true)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        recovery.recoveryEmailLayout.error = when ((e as? ServerException)?.status) {
+                            400 -> getString(R.string.msg_email_invalid)
+                            503 -> getString(R.string.password_recovery_unavailable)
+                            else -> e.connectionFeedback(getString(R.string.password_recovery_error))
+                        }
+                    } finally {
+                        send.isEnabled = true
+                        cancel.isEnabled = true
+                        haveCode.isEnabled = true
+                        recovery.recoveryEmail.isEnabled = true
+                        dialog.setCancelable(true)
+                    }
+                }
+            }
+        }
+        recovery.recoveryEmail.requestFocus()
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        dialog.show()
+    }
+
+    private fun showPasswordResetCode(email: String, requested: Boolean) {
+        val form = DialogPasswordResetCodeBinding.inflate(layoutInflater)
+        form.resetInstructions.text = getString(
+            if (requested) R.string.password_recovery_requested else R.string.password_recovery_enter, email
+        )
+        val dialog = geoAlertDialog()
+            .setTitle(R.string.password_recovery_title)
+            .setView(form.root)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.password_recovery_save, null)
+            .create()
+        dialog.setOnShowListener {
+            val save = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
+            val cancel = dialog.getButton(DialogInterface.BUTTON_NEGATIVE)
+            save.setOnClickListener {
+                val code = form.resetCode.text?.toString()?.trim().orEmpty()
+                val password = form.resetNewPassword.text?.toString().orEmpty()
+                val confirmation = form.resetConfirmation.text?.toString().orEmpty()
+                form.resetCodeLayout.error = null
+                form.resetNewPasswordLayout.error = null
+                form.resetConfirmationLayout.error = null
+                when {
+                    code.length != 8 || code.any { it !in '0'..'9' } -> {
+                        form.resetCodeLayout.error = getString(R.string.password_recovery_code_format)
+                        form.resetCode.requestFocus()
+                        return@setOnClickListener
+                    }
+                    !AuthValidator.isValidPassword(password) -> {
+                        form.resetNewPasswordLayout.error = getString(R.string.msg_password_too_short)
+                        form.resetNewPassword.requestFocus()
+                        return@setOnClickListener
+                    }
+                    password != confirmation -> {
+                        form.resetConfirmationLayout.error = getString(R.string.msg_password_mismatch)
+                        form.resetConfirmation.requestFocus()
+                        return@setOnClickListener
+                    }
+                }
+
+                val fields = listOf(form.resetCode, form.resetNewPassword, form.resetConfirmation)
+                fields.forEach { it.isEnabled = false }
+                save.isEnabled = false
+                cancel.isEnabled = false
+                dialog.setCancelable(false)
+                lifecycleScope.launch {
+                    try {
+                        withContext(Dispatchers.IO) { ModerationClient.resetPassword(email, code, password) }
+                        dialog.dismiss()
+                        binding.etEmail.setText(email)
+                        binding.etPassword.text?.clear()
+                        showFeedbackDialog(FeedbackTone.SUCCESS, getText(R.string.password_recovery_success_title),
+                            getText(R.string.password_recovery_success))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        form.resetCodeLayout.error = when ((e as? ServerException)?.status) {
+                            400 -> e.message ?: getString(R.string.password_recovery_save_error)
+                            503 -> getString(R.string.password_recovery_unavailable)
+                            else -> e.connectionFeedback(getString(R.string.password_recovery_save_error))
+                        }
+                    } finally {
+                        fields.forEach { it.isEnabled = true }
+                        save.isEnabled = true
+                        cancel.isEnabled = true
+                        dialog.setCancelable(true)
+                    }
+                }
+            }
+        }
+        form.resetCode.requestFocus()
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        dialog.show()
     }
 
     private fun attemptLogin() {
@@ -102,6 +244,7 @@ class LoginActivity : AppCompatActivity() {
             else -> {
                 binding.btnLogin.isEnabled = false
                 binding.tvGoToRegister.isEnabled = false
+                binding.tvForgotPassword.isEnabled = false
                 lifecycleScope.launch {
                     try {
                         withContext(Dispatchers.IO) { userStore.loginServer(email, password) }
@@ -125,6 +268,7 @@ class LoginActivity : AppCompatActivity() {
                     } finally {
                         binding.btnLogin.isEnabled = true
                         binding.tvGoToRegister.isEnabled = true
+                        binding.tvForgotPassword.isEnabled = true
                     }
                 }
             }

@@ -44,7 +44,6 @@ class ReportsActivity : AppCompatActivity() {
     private var usableWindow: UsableWindow? = null
     private lateinit var toolbarHost: LinearLayout
     private lateinit var content: LinearLayout
-    private lateinit var toolbarHost: LinearLayout
     private lateinit var reportScroll: ScrollView
     private lateinit var status: TextView
     private lateinit var body: LinearLayout
@@ -62,7 +61,6 @@ class ReportsActivity : AppCompatActivity() {
     private lateinit var reportTabs: ChipGroup
     private var emptyMyReportsConfirmed = true
     private var visibleCount = 20
-    private lateinit var reportScroll: ScrollView
     private data class ListPhoto(val report: IncidentReport, val image: ImageView, val edge: Int, var job: Job? = null)
     private val listPhotos = mutableListOf<ListPhoto>()
     private val visibleRect = android.graphics.Rect()
@@ -638,30 +636,22 @@ class ReportsActivity : AppCompatActivity() {
             addView(designText("Referencia: ${report.id}", 14f))
         })
         if(admin) {
-            val management = panel(body)
-            text(management, "Gestionar incidencia", 22f)
-            text(management, "Remitente: ${report.userEmail}", 14f)
-            text(management, "Siguiente acción", 16f)
-            when(row.state) {
-                ReportState.ENVIADO -> button(management, "Iniciar revisión") { update(report.id, ReportState.EN_VALIDACION) }
-                ReportState.EN_VALIDACION -> {
-                    button(management, "Aprobar reporte") { update(report.id, ReportState.APROBADO) }
-                    button(management, "Rechazar con motivo") { reject(report.id) }.apply {
-                        applyGeoSecondaryButton()
-                        setTextColor(ContextCompat.getColor(this@ReportsActivity, R.color.accent_red))
-                    }
-                }
-                ReportState.APROBADO -> button(management, "Enviar a institución simulada") { credentials(row) }
-                ReportState.CANALIZADO -> button(management, "Marcar como resuelto") { update(report.id, ReportState.RESUELTO) }
-                else -> text(management, "Este reporte ya no tiene acciones pendientes.", 14f)
-            }
             val visibility = withContext(Dispatchers.IO) { service.visibility(report.id) }
-            text(management, "Visibilidad en realidad aumentada", 20f)
-            text(management, if(visibility.enabled) "Visible para otras cuentas de esta instalación" else "No compartido", 14f)
-            if(row.state in listOf(ReportState.APROBADO, ReportState.CANALIZADO)) {
-                button(management, if(visibility.enabled) "Editar resumen público" else "Autorizar publicación en RA") { share(report.id, visibility.description) }.applyGeoSecondaryButton()
-            }
-            if(visibility.enabled) button(management, "Retirar autorización de RA") { perform({ service.setSharedVisibility(report.id, false) }) }.applyGeoSecondaryButton()
+            body.addView(designPanel {
+                text(this, "Gestionar incidencia", 22f)
+                text(this, "Remitente: ${report.userEmail}", 14f)
+                text(this, "Visibilidad en realidad aumentada", 20f)
+                text(this, if (visibility.enabled) "Visible para otras cuentas de esta instalación" else "No compartido", 14f)
+                if (row.state in listOf(ReportState.APROBADO, ReportState.CANALIZADO)) {
+                    button(this, if (visibility.enabled) "Editar resumen público" else "Autorizar publicación en RA") {
+                        share(report.id, visibility.description)
+                    }.applyGeoSecondaryButton()
+                }
+                if (visibility.enabled) {
+                    button(this, "Retirar autorización de RA") { perform({ service.setSharedVisibility(report.id, false) }) }
+                        .applyGeoSecondaryButton()
+                }
+            })
         }
         body.addView(designPanel {
             addView(designText("Entidad", 17f))

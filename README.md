@@ -13,6 +13,12 @@ Deja esa terminal abierta mientras usas la app. Abre [http://localhost:8080](htt
 
 Si estás configurando el proyecto en otro equipo, consulta las instrucciones para la base `georeport` y las dependencias de Python. [Configuración de PostgreSQL](docs/POSTGRESQL.md)
 
+### Enviar correos reales desde el servidor local
+
+Configura el remitente Gmail, su contraseña de aplicación y el secreto de recuperación antes de
+iniciar el servidor. El proyecto envía los avisos de moderación y códigos de recuperación desde
+tu equipo con conexión a Internet. [Configuración de Gmail SMTP](docs/ADMIN_LOGIN.md#envío-local-con-gmail)
+
 ## Ejecutar la app desde Android Studio
 
 1. Selecciona la variante `debug`.

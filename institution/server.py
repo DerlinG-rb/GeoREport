@@ -12,6 +12,7 @@ except ImportError:
 import base64
 import hashlib
 import hmac
+import ipaddress
 import json
 import math
 import os
@@ -105,6 +106,7 @@ class Repository:
 def handler(repository, integration_token, portal_tokens):
     """Construye rutas de recepción y moderación con autoridades independientes."""
     moderation = Moderation(repository.path)
+    trusted_proxy = os.environ.get('GEOREPORT_TRUSTED_PROXY')
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
             pass # Do not log credentials or citizen evidence.
@@ -114,10 +116,20 @@ def handler(repository, integration_token, portal_tokens):
             self.send_header('Content-Type', content_type)
             self.send_header('Content-Length', str(len(raw)))
             self.send_header('Cache-Control', 'no-store')
+            self.send_header('Referrer-Policy', 'no-referrer')
             self.send_header('X-Content-Type-Options', 'nosniff')
             self.send_header('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'")
             self.end_headers()
             self.wfile.write(raw)
+        def client_ip(self):
+            peer = self.client_address[0]
+            forwarded = self.headers.get('X-Real-IP')
+            if peer == trusted_proxy and forwarded:
+                try:
+                    return str(ipaddress.ip_address(forwarded))
+                except ValueError:
+                    pass
+            return peer
         def auth(self):
             token = self.headers.get('Authorization', '').removeprefix('Bearer ')
             if hmac.compare_digest(token, integration_token):
@@ -177,9 +189,11 @@ def handler(repository, integration_token, portal_tokens):
             try:
                 if self.path.startswith("/moderation/"):
                     return self.moderation_request()
-                if self.path in ('/', '/portal.js', '/style.css'):
-                    name = {'/': 'index.html', '/portal.js': 'portal.js', '/style.css': 'style.css'}[self.path]
-                    kind = {'/': 'text/html', '/portal.js': 'text/javascript', '/style.css': 'text/css'}[self.path]
+                pages = {'/': ('index.html', 'text/html'), '/portal.js': ('portal.js', 'text/javascript'),
+                         '/style.css': ('style.css', 'text/css'), '/restablecer-clave': ('reset-password.html', 'text/html'),
+                         '/restablecer-clave.js': ('reset-password.js', 'text/javascript')}
+                if self.path in pages:
+                    name, kind = pages[self.path]
                     return self.reply(200, (Path(__file__).parent / 'portal' / name).read_bytes(), kind + '; charset=utf-8')
                 role, scope = self.auth()
                 if self.path == '/institutions':
@@ -200,7 +214,11 @@ def handler(repository, integration_token, portal_tokens):
         def do_POST(self):
             """Recibe reportes o decisiones sin mezclar credenciales de integración y de cuentas."""
             try:
-                if self.path in ('/moderation/login', '/moderation/register'):
+                if self.path in ('/moderation/login', '/moderation/register',
+                                 '/moderation/password/forgot', '/moderation/password/reset'):
+                    if (self.path.startswith('/moderation/password/') and
+                            self.headers.get('Content-Type', '').split(';', 1)[0].strip().lower() != 'application/json'):
+                        raise ModerationError(415, 'Se requiere JSON')
                     length = int(self.headers.get('Content-Length', '0'))
                     if not 0 < length <= 16384:
                         raise ModerationError(413, 'Petición demasiado grande')
@@ -208,6 +226,10 @@ def handler(repository, integration_token, portal_tokens):
                     data = json.loads(self.rfile.read(length))
                     if self.path == '/moderation/register':
                         return self.reply(201, moderation.register(data))
+                    if self.path == '/moderation/password/forgot':
+                        return self.reply(202, moderation.request_password_reset(data, self.client_ip()))
+                    if self.path == '/moderation/password/reset':
+                        return self.reply(200, moderation.reset_password(data))
                     return self.reply(200, moderation.login(data))
                 if self.path.startswith("/moderation/"):
                     return self.moderation_request(post=True)

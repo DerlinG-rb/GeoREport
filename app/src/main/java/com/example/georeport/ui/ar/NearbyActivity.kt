@@ -574,9 +574,8 @@ class NearbyActivity : AppCompatActivity(), SensorEventListener, LocationListene
             val boxHeight = max(56*density, 2*line + 16*density)
             val half = min(150*density, width/2f)
             val swapped = ((sensorOrientation - rotation()*90 + 360)%360) % 180 != 0
-            val (orientedW, orientedH) = orientedPreviewSize()
-            val bufferW = orientedW.toDouble()
-            val bufferH = orientedH.toDouble()
+            val bufferW = if (swapped) previewHeight.toDouble() else previewWidth.toDouble()
+            val bufferH = if (swapped) previewWidth.toDouble() else previewHeight.toDouble()
             val scale = max(width/bufferW, height/bufferH)
             val fx = (if(swapped) focalY else focalX) * bufferW * scale / width
             val fy = (if(swapped) focalX else focalY) * bufferH * scale / height

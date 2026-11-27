@@ -9,14 +9,21 @@ import math
 import os
 import re
 import secrets
-import threading
+import smtplib
+import ssl
 import time
 import urllib.request
 import urllib.error
 from datetime import datetime, timezone
+from email.message import EmailMessage
 from uuid import uuid4
 
 MAX_PHOTO_BYTES = 20 * 1024 * 1024
+RESET_LIFETIME = 10 * 60
+RESET_MAX_ATTEMPTS = 5
+RESET_REQUEST_MESSAGE = 'Si existe una cuenta con ese correo, recibirás un código para restablecer tu contraseña.'
+INVALID_RESET_MESSAGE = 'El código es incorrecto, venció o agotó sus intentos. Revisa el correo o solicita otro código.'
+INVALID_RESET_LINK = 'El enlace es inválido o ha vencido. Solicita un código desde GeoREport.'
 
 
 class ModerationError(Exception):
@@ -77,6 +84,16 @@ class Moderation:
                     name TEXT NOT NULL, phone TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS sessions (
                     token_hash TEXT PRIMARY KEY, account TEXT NOT NULL REFERENCES accounts(id), expires REAL NOT NULL);
+                CREATE TABLE IF NOT EXISTS password_resets (
+                    id TEXT PRIMARY KEY, account TEXT REFERENCES accounts(id), token_hash TEXT UNIQUE,
+                    email_key TEXT NOT NULL, ip_key TEXT NOT NULL, created_at REAL NOT NULL,
+                    expires REAL NOT NULL, next_at REAL, attempts INTEGER NOT NULL DEFAULT 0);
+                CREATE INDEX IF NOT EXISTS password_resets_email ON password_resets(email_key, created_at);
+                CREATE INDEX IF NOT EXISTS password_resets_ip ON password_resets(ip_key, created_at);
+                CREATE INDEX IF NOT EXISTS password_resets_expiry ON password_resets(expires);
+                CREATE TABLE IF NOT EXISTS password_reset_codes (
+                    request_id TEXT PRIMARY KEY REFERENCES password_resets(id) ON DELETE CASCADE,
+                    failed_attempts INTEGER NOT NULL DEFAULT 0);
             ''')
 
     def connect(self):
@@ -133,6 +150,165 @@ class Moderation:
         digest = hashlib.pbkdf2_hmac('sha256', password.encode(), bytes.fromhex(salt), 600000).hex()
         return 'pbkdf2_sha256$600000$' + digest
 
+    @staticmethod
+    def reset_secret():
+        secret = os.environ.get('GEOREPORT_RESET_SECRET', '')
+        if len(secret) >= 32:
+            return secret.encode()
+        raise ModerationError(503, 'La recuperación de contraseña no está disponible. Inténtalo más tarde.')
+
+    @staticmethod
+    def reset_key(secret, purpose, value):
+        return hmac.new(secret, f'{purpose}:{value}'.encode(), hashlib.sha256).hexdigest()
+
+    def recovery_code(self, secret, request_id):
+        return f"{int(self.reset_key(secret, 'recovery-code', request_id), 16) % 100_000_000:08d}"
+
+    @staticmethod
+    def recovery_email(email):
+        if not isinstance(email, str) or not valid_email(email.strip().lower()):
+            raise ModerationError(400, 'Correo inválido')
+        return email.strip().lower()
+
+    def request_password_reset(self, data, client_ip):
+        email = self.recovery_email(data['email'] if isinstance(data, dict) and set(data) == {'email'} else None)
+        secret = self.reset_secret()
+        if not self.mail_configured():
+            raise ModerationError(503, 'La recuperación de contraseña no está disponible. Inténtalo más tarde.')
+        email_key = self.reset_key(secret, 'email', email)
+        ip_key = self.reset_key(secret, 'ip', client_ip)
+        request_id = secrets.token_hex(32)
+        code = self.recovery_code(secret, request_id)
+        token_hash = self.reset_key(secret, 'recovery-verifier', f'{request_id}:{code}')
+        now = time.time()
+        with self.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            db.execute('DELETE FROM password_resets WHERE expires<=? AND created_at<=?', (now, now-900))
+            recent_email = db.execute('SELECT 1 FROM password_resets WHERE email_key=? AND created_at>? LIMIT 1',
+                                      (email_key, now-60)).fetchone()
+            recent_ip = db.execute('SELECT COUNT(*) FROM password_resets WHERE ip_key=? AND created_at>?',
+                                   (ip_key, now-900)).fetchone()[0]
+            if not recent_email and recent_ip < 10:
+                account = db.execute('''SELECT a.id FROM accounts a JOIN passwords p ON p.account=a.id
+                    WHERE lower(a.email)=?''', (email,)).fetchone()
+                db.execute('''UPDATE password_resets SET token_hash=NULL,next_at=NULL WHERE email_key=? AND token_hash IS NOT NULL
+                    AND id IN (SELECT request_id FROM password_reset_codes)''', (email_key,))
+                db.execute('''INSERT INTO password_resets(id,account,token_hash,email_key,ip_key,created_at,expires,next_at)
+                    VALUES (?,?,?,?,?,?,?,?)''', (request_id, account['id'] if account else None,
+                    token_hash, email_key, ip_key, now, now + RESET_LIFETIME, now))
+                db.execute('INSERT INTO password_reset_codes(request_id) VALUES (?)', (request_id,))
+        return {'message': RESET_REQUEST_MESSAGE}
+
+    def reset_password_with_code(self, data):
+        email = self.recovery_email(data['email'])
+        code, password = data['code'], data['password']
+        if not isinstance(code, str) or not re.fullmatch('[0-9]{8}', code):
+            raise ModerationError(400, INVALID_RESET_MESSAGE)
+        self.validate_new_password(password)
+        secret = self.reset_secret()
+        email_key = self.reset_key(secret, 'email', email)
+        lookup = '''SELECT r.id,r.account,r.token_hash FROM password_resets r
+            JOIN password_reset_codes c ON c.request_id=r.id JOIN passwords p ON p.account=r.account
+            WHERE r.email_key=? AND r.expires>? AND r.token_hash IS NOT NULL AND c.failed_attempts<?'''
+        request_id = None
+        with self.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            row = db.execute(lookup, (email_key, time.time(), RESET_MAX_ATTEMPTS)).fetchone()
+            if row:
+                verifier = self.reset_key(secret, 'recovery-verifier', f"{row['id']}:{code}")
+                if hmac.compare_digest(row['token_hash'], verifier):
+                    request_id = row['id']
+                else:
+                    db.execute('UPDATE password_reset_codes SET failed_attempts=failed_attempts+1 WHERE request_id=?', (row['id'],))
+        if request_id is None:
+            raise ModerationError(400, INVALID_RESET_MESSAGE)
+        salt = secrets.token_hex(16)
+        digest = self.password_digest(password, salt)
+        with self.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            row = db.execute(lookup, (email_key, time.time(), RESET_MAX_ATTEMPTS)).fetchone()
+            if not row or row['id'] != request_id:
+                raise ModerationError(400, INVALID_RESET_MESSAGE)
+            self.save_reset_password(db, row['account'], salt, digest)
+        return {'ok': True}
+
+    @staticmethod
+    def validate_new_password(password):
+        if not isinstance(password, str) or not 6 <= len(password) <= 1024:
+            raise ModerationError(400, 'La contraseña debe tener entre 6 y 1024 caracteres')
+
+    @staticmethod
+    def save_reset_password(db, account, salt, digest):
+        db.execute('UPDATE passwords SET salt=?,digest=? WHERE account=?', (salt, digest, account))
+        db.execute('DELETE FROM sessions WHERE account=?', (account,))
+        db.execute('UPDATE password_resets SET token_hash=NULL,next_at=NULL WHERE account=?', (account,))
+
+    def reset_password(self, data):
+        if isinstance(data, dict) and set(data) == {'email', 'code', 'password'}:
+            return self.reset_password_with_code(data)
+        # Los enlaces enviados antes de la actualización conservan su vigencia original.
+        if not isinstance(data, dict) or set(data) != {'token', 'password'}:
+            raise ModerationError(400, INVALID_RESET_LINK)
+        token, password = data['token'], data['password']
+        if not isinstance(token, str) or not re.fullmatch(r'[0-9a-f]{64}', token):
+            raise ModerationError(400, INVALID_RESET_LINK)
+        self.validate_new_password(password)
+        token_hash = hashlib.sha256(token.encode()).hexdigest()
+        lookup = '''SELECT r.account FROM password_resets r JOIN passwords p ON p.account=r.account
+                    WHERE r.token_hash=? AND r.expires>?
+                    AND NOT EXISTS (SELECT 1 FROM password_reset_codes c WHERE c.request_id=r.id)'''
+        with self.connect() as db:
+            if not db.execute(lookup, (token_hash, time.time())).fetchone():
+                raise ModerationError(400, INVALID_RESET_LINK)
+        salt = secrets.token_hex(16)
+        digest = self.password_digest(password, salt)
+        with self.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            row = db.execute(lookup, (token_hash, time.time())).fetchone()
+            if not row:
+                raise ModerationError(400, INVALID_RESET_LINK)
+            self.save_reset_password(db, row['account'], salt, digest)
+        return {'ok': True}
+
+    def process_password_reset(self):
+        if not self.mail_configured():
+            return False
+        try:
+            secret = self.reset_secret()
+        except ModerationError:
+            return False
+        now = time.time()
+        with self.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            row = db.execute('''SELECT r.*,a.email FROM password_resets r JOIN password_reset_codes c ON c.request_id=r.id
+                LEFT JOIN accounts a ON a.id=r.account
+                WHERE r.expires>? AND r.next_at<=? ORDER BY r.next_at,r.id LIMIT 1''', (now, now)).fetchone()
+            if not row:
+                return False
+            code = self.recovery_code(secret, row['id'])
+            verifier = self.reset_key(secret, 'recovery-verifier', f"{row['id']}:{code}")
+            if (not valid_email(row['email']) or self.reset_key(secret, 'email', row['email'].lower()) != row['email_key']
+                    or verifier != row['token_hash']):
+                db.execute('UPDATE password_resets SET token_hash=NULL,next_at=NULL WHERE id=?', (row['id'],))
+                return True
+            attempt = row['attempts'] + 1
+            db.execute('UPDATE password_resets SET next_at=?,attempts=? WHERE id=?', (now+120, attempt, row['id']))
+        payload = json.dumps({'from': self.sender_email(), 'to': [row['email']],
+            'subject': 'GeoREport: restablece tu contraseña',
+            'text': (f'Tu código de recuperación de GeoREport es: {code}\n\n'
+                     'Escríbelo en la app. Vence 10 minutos después de solicitarlo.\n\n'
+                     'Si no solicitaste el cambio, puedes ignorar este mensaje.')})
+        next_at = None
+        try:
+            self.deliver_email(payload, 'georeport-reset/' + row['id'])
+        except Exception as error:
+            if attempt < 5 and self.retryable_email_error(error):
+                next_at = time.time() + 30 * 2**(attempt-1)
+        with self.connect() as db:
+            db.execute('UPDATE password_resets SET next_at=? WHERE id=? AND attempts=? AND token_hash IS NOT NULL',
+                       (next_at, row['id'], attempt))
+        return True
+
     def profile(self, actor):
         with self.connect() as db:
             row = db.execute('SELECT name,phone FROM account_profiles WHERE account=?', (actor['id'],)).fetchone()
@@ -161,6 +337,7 @@ class Moderation:
                 db.execute('INSERT INTO accounts VALUES (?,?,?,?)', (account, email, role, hashlib.sha256(secrets.token_bytes(32)).hexdigest()))
             db.execute('INSERT INTO passwords VALUES (?,?,?) ON CONFLICT(account) DO UPDATE SET salt=excluded.salt,digest=excluded.digest', (account, salt, digest))
             db.execute('DELETE FROM sessions WHERE account=?', (account,))
+            db.execute('UPDATE password_resets SET token_hash=NULL,next_at=NULL WHERE account=?', (account,))
             if name is not None and phone is not None:
                 name, phone = self.profile_fields(dict(name=name, phone=phone))
                 db.execute('INSERT INTO account_profiles VALUES (?,?,?) ON CONFLICT(account) DO UPDATE SET name=excluded.name,phone=excluded.phone',
@@ -182,6 +359,10 @@ class Moderation:
                     digest = hashlib.sha256(digest).digest()
                 actual = digest.hex()
             if not row or not hmac.compare_digest(actual, row['digest']):
+                raise ModerationError(401, 'Correo o contraseña incorrectos')
+            db.execute('BEGIN IMMEDIATE')
+            current = db.execute('SELECT digest,salt FROM passwords WHERE account=?', (row['id'],)).fetchone()
+            if not current or (current['digest'], current['salt']) != (row['digest'], row['salt']):
                 raise ModerationError(401, 'Correo o contraseña incorrectos')
             token = secrets.token_urlsafe(32)
             expires = time.time() + 30*24*3600
@@ -217,6 +398,10 @@ class Moderation:
             raise ValueError('Rol inválido')
         token = secrets.token_urlsafe(32)
         with self.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            db.execute('''UPDATE password_resets SET token_hash=NULL,next_at=NULL WHERE account=?
+                AND EXISTS (SELECT 1 FROM accounts WHERE id=? AND COALESCE(lower(email),'')<>?)''',
+                (account, account, email.lower()))
             db.execute('''INSERT INTO accounts VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET
                 email=excluded.email,role=excluded.role,token_hash=excluded.token_hash''',
                        (account, email, role, hashlib.sha256(token.encode()).hexdigest()))
@@ -392,7 +577,7 @@ class Moderation:
                 error = 'Envío incierto: conciliar con proveedor antes de cualquier reenvío'
             elif not row['payload'] and not valid_email(row['email']):
                 error = 'No se pudo notificar: usuario sin correo válido'
-            elif not os.environ.get('RESEND_API_KEY') or not valid_email(os.environ.get('GEOREPORT_MAIL_FROM')):
+            elif not self.mail_configured():
                 error = 'Servicio de correo sin configurar'
             if error:
                 db.execute("UPDATE notifications SET status='fallida',error=? WHERE event_id=?", (error, row['event_id']))
@@ -402,20 +587,12 @@ class Moderation:
             db.execute('''UPDATE notifications SET payload=?,first_attempt=COALESCE(first_attempt,?),
                 attempts=attempts+1,lease_until=?,lease=? WHERE event_id=?''', (payload, now, now+120, lease, row['event_id']))
         try:
-            request = urllib.request.Request('https://api.resend.com/emails', data=payload.encode(), headers={
-                'Authorization': 'Bearer ' + os.environ['RESEND_API_KEY'],
-                'Content-Type': 'application/json', 'Idempotency-Key': 'georeport-decision/' + row['event_id'],
-                'User-Agent': 'GeoREport/1.0'})
-            # Se deshabilitan redirecciones para no reenviar credenciales fuera del proveedor.
-            opener = urllib.request.build_opener(NoRedirect())
-            with opener.open(request, timeout=30) as response:
-                result = json.loads(response.read(65536))
-            if not isinstance(result.get('id'), str) or not result['id']:
-                raise ValueError('Respuesta incompleta')
+            provider_id = self.deliver_email(payload, 'georeport-decision/' + row['event_id'])
             with self.connect() as db:
-                db.execute("UPDATE notifications SET status='aceptada',provider_id=?,error=NULL,lease_until=0 WHERE event_id=? AND lease=?", (result['id'], row['event_id'], lease))
+                db.execute("UPDATE notifications SET status='aceptada',provider_id=?,error=NULL,lease_until=0 WHERE event_id=? AND lease=?",
+                           (provider_id, row['event_id'], lease))
         except Exception as error:
-            retryable = not isinstance(error, urllib.error.HTTPError) or error.code in (409, 429) or error.code >= 500
+            retryable = self.retryable_email_error(error)
             attempts = row['attempts']+1
             state = 'pendiente' if retryable and attempts < 10 else 'fallida'
             message = 'No se pudo confirmar la aceptación del proveedor' if retryable else 'Proveedor rechazó la solicitud; revisar configuración'
@@ -423,6 +600,69 @@ class Moderation:
                 db.execute('''UPDATE notifications SET status=?,error=?,next_at=?,lease_until=0
                     WHERE event_id=? AND lease=?''', (state, message, now+min(3600, 30*2**min(attempts,7)), row['event_id'], lease))
         return True
+
+    @staticmethod
+    def retryable_email_error(error):
+        if isinstance(error, smtplib.SMTPRecipientsRefused):
+            return any(400 <= code < 500 for code, _ in error.recipients.values())
+        if isinstance(error, smtplib.SMTPResponseException):
+            return 400 <= error.smtp_code < 500
+        return not isinstance(error, urllib.error.HTTPError) or error.code in (409, 429) or error.code >= 500
+
+    @staticmethod
+    def smtp_settings():
+        return (os.environ.get('GEOREPORT_SMTP_USER', '').strip(),
+                os.environ.get('GEOREPORT_SMTP_APP_PASSWORD', '').replace(' ', '').strip())
+
+    def sender_email(self):
+        username, password = self.smtp_settings()
+        return username if username or password else os.environ.get('GEOREPORT_MAIL_FROM')
+
+    def mail_configured(self):
+        username, password = self.smtp_settings()
+        if username or password:
+            return bool(password) and valid_email(username)
+        return bool(os.environ.get('RESEND_API_KEY')) and valid_email(self.sender_email())
+
+    def deliver_email(self, payload, idempotency_key):
+        username, password = self.smtp_settings()
+        if username and password:
+            return self.send_smtp_email(payload, idempotency_key, username, password)
+        return self.send_email(payload, idempotency_key)
+
+    @staticmethod
+    def send_smtp_email(payload, idempotency_key, username, password):
+        data = json.loads(payload)
+        message_id = f"<{hashlib.sha256(idempotency_key.encode()).hexdigest()}@{username.rsplit('@', 1)[1]}>"
+        message = EmailMessage()
+        message['From'] = username
+        message['To'] = ', '.join(data['to'])
+        message['Subject'] = data['subject']
+        message['Message-ID'] = message_id
+        message.set_content(data['text'])
+        if data.get('html'):
+            message.add_alternative(data['html'], subtype='html')
+        connection = smtplib.SMTP_SSL('smtp.gmail.com', 465, timeout=20, context=ssl.create_default_context())
+        try:
+            connection.login(username, password)
+            connection.send_message(message, from_addr=username, to_addrs=data['to'])
+        finally:
+            connection.close()
+        return message_id
+
+    @staticmethod
+    def send_email(payload, idempotency_key):
+        request = urllib.request.Request('https://api.resend.com/emails', data=payload.encode(), headers={
+            'Authorization': 'Bearer ' + os.environ['RESEND_API_KEY'],
+            'Content-Type': 'application/json', 'Idempotency-Key': idempotency_key,
+            'User-Agent': 'GeoREport/1.0'})
+        # Se deshabilitan redirecciones para no reenviar credenciales fuera del proveedor.
+        opener = urllib.request.build_opener(NoRedirect())
+        with opener.open(request, timeout=30) as response:
+            result = json.loads(response.read(65536))
+        if not isinstance(result.get('id'), str) or not result['id']:
+            raise ValueError('Respuesta incompleta')
+        return result['id']
 
     def message(self, row):
         """Genera español breve, HTML escapado y alternativa de texto con datos del servidor."""
@@ -433,16 +673,21 @@ class Moderation:
                  f"Fecha del reporte: {datetime.fromtimestamp(row['created_at']/1000, timezone.utc).isoformat()}",
                  f"Fecha de decisión: {row['decided_at']}",
                  'Tu incidencia fue aprobada. Aprobada no significa resuelta.' if approved else 'Motivo del rechazo: ' + row['reason']]
-        return json.dumps({'from': os.environ['GEOREPORT_MAIL_FROM'], 'to': [row['email']], 'subject': subject,
+        return json.dumps({'from': self.sender_email(), 'to': [row['email']], 'subject': subject,
                            'text': '\n'.join(lines), 'html': '<html lang="es"><body><h2>GeoREport</h2>' + ''.join('<p>'+html.escape(line)+'</p>' for line in lines) + '</body></html>'}, ensure_ascii=False)
 
     def run(self, stop):
-        """Procesa en segundo plano; un error temporal de almacenamiento no elimina eventos."""
+        """Procesa ambas colas en segundo plano y mantiene los eventos ante fallos temporales."""
         while not stop.is_set():
-            try:
-                worked = self.process_one()
-            except Exception:
-                worked = False
+            worked = False
+            for process in (self.process_one, self.process_password_reset):
+                if stop.is_set():
+                    break
+                try:
+                    if process():
+                        worked = True
+                except Exception:
+                    continue
             stop.wait(1 if worked else 5)
 
 

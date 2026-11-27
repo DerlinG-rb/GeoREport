@@ -17,15 +17,16 @@
                     <com.google.android.material.textview.MaterialTextView
                         android:layout_width="match_parent" android:layout_height="wrap_content"
                         android:text="@string/profile_details" android:textAppearance="@style/TextAppearance.GeoReport.Section" />
-                    <com.google.android.material.textview.MaterialTextView
+                    <com.google.android.material.textview.MaterialTextView android:id="@+id/profileDescription"
                         android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp"
-                        android:text="@string/profile_description" android:textAppearance="@style/TextAppearance.GeoReport.Secondary"
+                        android:text="@string/profile_view_description" android:textAppearance="@style/TextAppearance.GeoReport.Secondary"
                         android:textColor="?attr/colorOnSurfaceVariant" />
                     <com.google.android.material.textfield.TextInputLayout android:id="@+id/tilProfileName"
                         android:layout_width="match_parent" android:layout_height="wrap_content"
                         android:layout_marginTop="24dp" android:hint="@string/profile_name" app:startIconDrawable="@drawable/ic_person">
                         <com.google.android.material.textfield.TextInputEditText android:id="@+id/etProfileName"
                             android:layout_width="match_parent" android:layout_height="wrap_content"
+                            android:focusable="false" android:cursorVisible="false" android:longClickable="false" android:clickable="false"
                             android:inputType="textCapWords" android:maxLines="1" android:imeOptions="actionNext" />
                     </com.google.android.material.textfield.TextInputLayout>
                     <com.google.android.material.textfield.TextInputLayout android:id="@+id/tilProfilePhone"
@@ -33,6 +34,7 @@
                         android:layout_marginTop="16dp" android:hint="@string/profile_phone" app:startIconDrawable="@drawable/ic_phone">
                         <com.google.android.material.textfield.TextInputEditText android:id="@+id/etProfilePhone"
                             android:layout_width="match_parent" android:layout_height="wrap_content"
+                            android:focusable="false" android:cursorVisible="false" android:longClickable="false" android:clickable="false"
                             android:inputType="phone" android:maxLines="1" android:imeOptions="actionDone" />
                     </com.google.android.material.textfield.TextInputLayout>
                     <com.google.android.material.textfield.TextInputLayout android:layout_width="match_parent" android:layout_height="wrap_content"
@@ -45,7 +47,11 @@
                     </com.google.android.material.textfield.TextInputLayout>
                     <com.google.android.material.button.MaterialButton android:id="@+id/btnSaveProfile"
                         android:layout_width="match_parent" android:layout_height="wrap_content"
-                        android:layout_marginTop="24dp" android:text="@string/profile_save" app:icon="@drawable/ic_check_circle" />
+                        android:layout_marginTop="24dp" android:text="@string/profile_edit" app:icon="@drawable/ic_person" />
+                    <com.google.android.material.button.MaterialButton android:id="@+id/btnCancelProfile"
+                        style="@style/Widget.GeoReport.Button.Text"
+                        android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp" android:text="@android:string/cancel" android:visibility="gone" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
             <com.google.android.material.button.MaterialButton android:id="@+id/btnProfileLogout"

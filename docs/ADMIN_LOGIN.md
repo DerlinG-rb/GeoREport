@@ -49,10 +49,46 @@ a la institución únicamente después de la confirmación existente.
 
 ## Correo y portal institucional
 
-Para enviar correos reales se requieren `RESEND_API_KEY` y `GEOREPORT_MAIL_FROM` en el entorno
-del servidor antes de iniciarlo. Sin estas variables, el reporte puede aprobarse/rechazarse,
-pero la notificación muestra «Servicio de correo sin configurar» y permite reintentar después
-de configurarlo. No se simula una entrega exitosa.
+### Envío local con Gmail
+
+En la cuenta remitente de Gmail, activa la verificación en dos pasos y genera una contraseña de
+aplicación. El servidor Python usa la dirección completa de esa cuenta como remitente y se conecta
+a `smtp.gmail.com` por TLS en el puerto `465`. Tu equipo necesita conexión a Internet para enviar.
+[Contraseñas de aplicación de Google](https://support.google.com/mail/answer/185833?hl=es)
+
+Genera una vez el secreto de recuperación y guárdalo en un gestor de contraseñas. Usa el mismo
+valor en los siguientes reinicios.
+
+```bash
+python3 -c 'import secrets; print(secrets.token_hex(32))'
+```
+
+Desde la raíz del proyecto, con PostgreSQL iniciado, ejecuta en Bash lo siguiente. Cambia la
+dirección de ejemplo por la cuenta remitente e introduce cada secreto cuando se te pida.
+
+```bash
+export GEOREPORT_SMTP_USER='tu-georeport@gmail.com'
+read -rsp 'Contraseña de aplicación de Gmail: ' GEOREPORT_SMTP_APP_PASSWORD; printf '\n'
+read -rsp 'Secreto de recuperación de GeoREport: ' GEOREPORT_RESET_SECRET; printf '\n'
+export GEOREPORT_SMTP_APP_PASSWORD GEOREPORT_RESET_SECRET
+python3 scripts/run_dev_server.py
+```
+
+Si ya tienes Resend configurado, el servidor lo usa cuando las dos variables de SMTP están vacías.
+El correo de aprobación o rechazo se registra como aceptado cuando el proveedor acepta el envío.
+
+### Recuperar contraseña
+
+En «¿Olvidaste tu contraseña?», escribe el correo de tu cuenta de GeoREport. Para las cuentas
+registradas se envía un código de ocho dígitos. En Android, ingresa el código y confirma tu nueva
+contraseña. El código vence a los diez minutos y admite cinco intentos fallidos. Pedir otro
+código invalida el anterior. Completar el cambio revoca las sesiones de inicio de sesión anteriores.
+
+Si usa un proxy HTTPS, puede configurar `GEOREPORT_TRUSTED_PROXY` con su IP directa para que el
+límite por IP use la dirección del visitante. El proxy debe sobrescribir `X-Real-IP` con esa
+dirección. El acceso directo al servidor interno debe quedar reservado al proxy en producción.
+
+### Portal institucional
 
 Para el portal web, exporte `GEOREPORT_PORTAL_TOKENS` y `GEOREPORT_INTEGRATION_TOKEN` según
 `DEMO.md` antes de ejecutar el servidor; el lanzador conserva las variables existentes.

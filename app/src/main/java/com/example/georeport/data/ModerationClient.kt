@@ -30,6 +30,15 @@ object ModerationClient {
         secret = null, authenticated = false
     )
 
+    fun requestPasswordReset(email: String) {
+        request("/password/forgot", JSONObject().put("email", email), secret = null, authenticated = false)
+    }
+
+    fun resetPassword(email: String, code: String, password: String) {
+        val body = JSONObject().put("email", email).put("code", code).put("password", password)
+        request("/password/reset", body, secret = null, authenticated = false)
+    }
+
     fun profile(): JSONObject = request("/profile")
     fun updateProfile(name: String, phone: String): JSONObject = request(
         "/profile", JSONObject().put("name", name).put("phone", phone)
