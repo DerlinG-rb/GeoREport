@@ -84,10 +84,11 @@
     <!-- Feedback messages -->
     <string name="msg_photo_required">Por favor toma o sube una foto de la incidencia antes de continuar</string>
     <string name="msg_category_required">Por favor selecciona el tipo de incidencia</string>
-    <string name="msg_report_success_title">Reporte registrado</string>
-    <string name="msg_report_success_desc">La referencia GR-%1$05d quedó registrada en el servidor para revisión.</string>
+    <string name="msg_report_success_title">Reporte enviado</string>
+    <string name="msg_report_success_desc">Recibimos tu reporte para revisión</string>
+    <string name="msg_report_reference">Referencia: GR-%1$05d</string>
     <string name="msg_report_local_title">Pendiente de sincronización</string>
-    <string name="msg_report_local_desc">Guardamos el reporte GR-%1$05d en este teléfono. Puedes reintentar desde Mis reportes, en Sincronizar reportes.</string>
+    <string name="msg_report_local_desc">Guardamos tu reporte en este dispositivo. Abre Mis reportes con conexión o pulsa Actualizar / Reintentar allí para enviarlo.</string>
     <string name="dialog_btn_ok">Entendido</string>
     <string name="dialog_btn_new_report">Nuevo reporte</string>
     <string name="msg_camera_permission_required">Se requiere conceder permiso de cámara para tomar fotos</string>
@@ -97,7 +98,9 @@
 
     <!-- Authentication feedback -->
     <string name="msg_login_success">Sesión iniciada correctamente</string>
-    <string name="msg_register_success">Cuenta creada con éxito. Ya puedes iniciar sesión.</string>
+    <string name="msg_register_success_title">Cuenta creada</string>
+    <string name="msg_register_success">Ya puedes iniciar sesión</string>
+    <string name="msg_login_incorrect_credentials">Correo o contraseña incorrectos</string>
     <string name="msg_empty_fields">Por favor ingresa todos los campos para continuar</string>
     <string name="msg_field_required">Este campo es obligatorio</string>
     <string name="msg_password_mismatch">Las contraseñas no coinciden</string>

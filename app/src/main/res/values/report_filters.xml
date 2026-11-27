@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="report_filter_field">#F0F3F5</color>
+    <color name="report_filter_border">#C7CDD3</color>
+
+    <style name="ThemeOverlay.GeoReport.ReportFilters" parent="ThemeOverlay.Material3.BottomSheetDialog">
+        <item name="bottomSheetStyle">@style/Widget.GeoReport.ReportFilters.Sheet</item>
+    </style>
+
+    <style name="Widget.GeoReport.ReportFilters.Sheet" parent="Widget.Material3.BottomSheet.Modal">
+        <item name="paddingBottomSystemWindowInsets">true</item>
+        <item name="paddingLeftSystemWindowInsets">true</item>
+        <item name="paddingRightSystemWindowInsets">true</item>
+        <item name="backgroundTint">@color/white</item>
+        <item name="shapeAppearanceOverlay">@style/ShapeAppearanceOverlay.GeoReport.ReportFilters.Sheet</item>
+    </style>
+
+    <style name="ShapeAppearanceOverlay.GeoReport.ReportFilters.Sheet" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSizeTopLeft">24dp</item>
+        <item name="cornerSizeTopRight">24dp</item>
+        <item name="cornerSizeBottomLeft">0dp</item>
+        <item name="cornerSizeBottomRight">0dp</item>
+    </style>
+</resources>

@@ -12,7 +12,7 @@ from institution.moderation import Moderation
 from institution.server import Repository
 
 # Orden de dependencia de claves foráneas.
-TABLES = ('accounts', 'moderation_reports', 'decisions', 'notifications',
+TABLES = ('accounts', 'moderation_reports', 'report_details', 'decisions', 'notifications',
           'passwords', 'account_profiles', 'sessions', 'notification_reads', 'received')
 
 
@@ -46,17 +46,18 @@ def migrate(source_path, target, backup_path=None):
                 continue
             columns = [row[1] for row in snapshot.execute(f'PRAGMA table_info("{table}")')]
             names = ','.join('"' + name + '"' for name in columns)
-            rows = snapshot.execute(f'SELECT {names} FROM "{table}"').fetchall()
+            rows = snapshot.execute(f'SELECT {names} FROM "{table}"')
             slots = ','.join('?' for _ in columns)
             # Las tablas tienen una PK simple; se comprueba también el contenido.
             primary = next(row[1] for row in snapshot.execute(f'PRAGMA table_info("{table}")') if row[5])
             primary_index = columns.index(primary)
+            counts[table] = 0
             for row in rows:
                 destination.execute(f'INSERT INTO "{table}" ({names}) VALUES ({slots}) ON CONFLICT DO NOTHING', row)
                 actual = destination.execute(f'SELECT {names} FROM "{table}" WHERE "{primary}"=?', (row[primary_index],)).fetchone()
-                if actual is None or tuple(actual) != row:
+                if actual is None or tuple(bytes(value) if isinstance(value, memoryview) else value for value in actual) != row:
                     raise ValueError(f'Conflicto en {table}; se revierte toda la importación')
-            counts[table] = len(rows)
+                counts[table] += 1
     return backup_path, counts
 
 

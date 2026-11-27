@@ -21,12 +21,17 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import androidx.appcompat.app.AppCompatActivity
 import com.example.georeport.data.AuthValidator
+import com.example.georeport.data.ServerException
 import com.example.georeport.data.UserStore
 import com.example.georeport.databinding.ActivityProfileBinding
+import com.example.georeport.ui.common.FeedbackTone
 import com.example.georeport.ui.common.SessionNavigation
+import com.example.georeport.ui.common.connectionFeedback
 import com.example.georeport.ui.common.fitScreenContent
+import com.example.georeport.ui.common.geoAlertDialog
+import com.example.georeport.ui.common.profileValidationFeedback
+import com.example.georeport.ui.common.sessionFeedback
 import com.example.georeport.ui.common.showFeedback
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 class ProfileActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -102,11 +107,18 @@ class ProfileActivity : AppCompatActivity() {
                     lifecycleScope.launch {
                         try {
                             val saved = withContext(Dispatchers.IO) { users.updateProfile(name, phone) }
-                            binding.root.showFeedback(if (saved) "Perfil actualizado" else "No se pudo guardar el perfil")
+                            binding.root.showFeedback(
+                                if (saved) "Perfil actualizado" else "No se pudo guardar el perfil.",
+                                if (saved) FeedbackTone.SUCCESS else FeedbackTone.ERROR,
+                                navigation
+                            )
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
-                            binding.root.showFeedback(e.message ?: "No se pudo conectar con el servidor")
+                            val message = e.sessionFeedback() ?: if (e is ServerException && e.status == 400) {
+                                e.profileValidationFeedback() ?: "Revisa el nombre y el teléfono."
+                            } else e.connectionFeedback("No se pudo guardar el perfil. Inténtalo de nuevo.")
+                            binding.root.showFeedback(message, FeedbackTone.ERROR, navigation)
                         } finally {
                             binding.btnSaveProfile.isEnabled = true
                         }
@@ -115,7 +127,7 @@ class ProfileActivity : AppCompatActivity() {
             }
         }
         binding.btnProfileLogout.setOnClickListener {
-            MaterialAlertDialogBuilder(this).setTitle("Cerrar sesión")
+            geoAlertDialog(FeedbackTone.WARNING).setTitle("Cerrar sesión")
                 .setMessage("¿Deseas cerrar tu sesión?")
                 .setPositiveButton("Cerrar sesión") { _, _ -> SessionNavigation.logout(this) }
                 .setNegativeButton("Cancelar", null).show()

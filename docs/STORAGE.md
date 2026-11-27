@@ -2,12 +2,12 @@
 
 - Cuentas y perfiles: PostgreSQL del servidor. Registro y login se realizan mediante la API; el registro público crea ciudadanos. Android guarda en `georeport_users` una copia del perfil y el correo de sesión, sin la contraseña ni su hash para cuentas remotas. El token se guarda cifrado con Android Keystore. Al reinstalar se vuelve a iniciar sesión contra el servidor y se recupera el perfil.
 
-- Reportes: SQLite privado (`georeport_reports.db`). Cada inserción es durable e incremental; las fotos se consultan por un índice. La primera apertura migra el JSON anterior en una transacción. Si el JSON está corrupto, se conserva y el guardado falla; no se reemplaza por una colección vacía.
+- Reportes: PostgreSQL guarda los datos completos y la fotografía original, vinculados a la cuenta autenticada. Android mantiene el historial en SQLite privado (`georeport_reports.db`) para consultas sin conexión y conserva los reportes pendientes. Al abrir «Mis reportes», la app recupera el historial y sincroniza los reportes de esa cuenta que todavía estén en el teléfono. La primera apertura de SQLite migra el JSON anterior en una transacción. Si el JSON está corrupto, se conserva y el guardado falla.
 - Evidencias: `filesDir/report_photos`. Se importan mediante el selector del sistema, sin permisos generales de almacenamiento. Se conservan los originales, incluidos sus metadatos. Límite de 20 MiB y 100 megapíxeles por imagen; la vista previa se decodifica con muestreo hasta 1280 píxeles de lado mayor y aplica la orientación EXIF sin modificar el original. La copia se escribe primero como `.pending` y se renombra al terminar con la extensión detectada del contenido, no la proporcionada por el usuario. Copia, lectura y guardado de reportes se realizan fuera del hilo de interfaz.
 - Cámara: `cacheDir/camera_photos`. Es el único directorio expuesto por FileProvider, que no está exportado. Las capturas temporales se eliminan tras importarlas o cancelar. Los archivos parciales también se eliminan si la importación falla.
 - Al reemplazar o quitar una foto se consulta primero si pertenece a un reporte. Los borradores y capturas sin uso de más de 24 horas se limpian al abrir la pantalla; se protege la selección restaurada. Los reportes guardados no se purgan automáticamente.
 - Mapas: caché interna descartable, con límite configurado de 64 MiB y objetivo de reducción de 48 MiB. No se guardan evidencias en almacenamiento externo compartido.
-- Copias automáticas: desactivadas y excluidas también de transferencia entre dispositivos para impedir que se copien usuarios, sesiones, coordenadas y fotos. Los datos locales se pierden al desinstalar o borrar los datos de la aplicación. El historial completo y las fotografías no se recuperan automáticamente del servidor.
+- Copias automáticas de Android: desactivadas y excluidas también de transferencia entre dispositivos. Tras reinstalar la app o cambiar de teléfono, iniciar sesión y abrir «Mis reportes» recupera el historial sincronizado. Las fotos se descargan al visualizar los reportes. Los borradores y reportes pendientes se pierden si se borran los datos de la aplicación antes de sincronizarlos.
 
 La protección de los archivos se basa en el sandbox privado de Android; no se añade cifrado propio a la base de datos ni a las fotos.
 
@@ -35,7 +35,6 @@ para autorización local, inicialización administrativa, API y límites del pro
 
 ## Servidor PostgreSQL
 
-La API Python almacena cuentas remotas, metadatos de moderación, decisiones,
-notificaciones, lecturas y recepciones institucionales en PostgreSQL local.
+La API Python almacena cuentas, reportes con evidencia, decisiones, notificaciones,
+lecturas y recepciones institucionales en PostgreSQL local.
 Consulte [POSTGRESQL.md](POSTGRESQL.md) para conexión, migración y respaldos.
-El almacenamiento Android descrito arriba se conserva.

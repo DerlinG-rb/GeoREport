@@ -139,7 +139,8 @@ def handler(repository, integration_token, portal_tokens):
             data = None
             if post:
                 length = int(self.headers.get('Content-Length', '0'))
-                if not 0 < length <= 16384:
+                limit = MAX_BODY if self.path == '/moderation/reports' else 16384
+                if not 0 < length <= limit:
                     raise ModerationError(413, 'Petición demasiado grande')
                 self.connection.settimeout(20)
                 data = json.loads(self.rfile.read(length))
@@ -158,10 +159,12 @@ def handler(repository, integration_token, portal_tokens):
                 return self.reply(200, {'ok': True})
             if self.path == '/moderation/import' and post:
                 return self.reply(200, moderation.import_report(actor, data, CATEGORIES))
-            if self.path == '/moderation/reports' and post:
-                return self.reply(200, moderation.sync(actor, data, CATEGORIES))
+            if self.path == '/moderation/reports':
+                return self.reply(200, moderation.sync(actor, data, CATEGORIES) if post else moderation.history(actor))
             if len(parts) == 3 and parts[:2] == ['moderation', 'reports'] and not post:
                 return self.reply(200, moderation.status(actor, parts[2]))
+            if len(parts) == 4 and parts[:2] == ['moderation', 'reports'] and parts[3] == 'photo' and not post:
+                return self.reply(200, moderation.report_photo(actor, parts[2]), 'application/octet-stream')
             if len(parts) == 4 and parts[:2] == ['moderation', 'reports'] and post:
                 if parts[3] == 'decision':
                     return self.reply(200, moderation.decide(actor, parts[2], data))

@@ -15,6 +15,9 @@ import com.example.georeport.R
 import com.example.georeport.data.AuthValidator
 import com.example.georeport.data.UserStore
 import com.example.georeport.databinding.ActivityRegisterBinding
+import com.example.georeport.ui.common.FeedbackTone
+import com.example.georeport.ui.common.connectionFeedback
+import com.example.georeport.ui.common.profileValidationFeedback
 
 class RegisterActivity : AppCompatActivity() {
 
@@ -105,9 +108,11 @@ class RegisterActivity : AppCompatActivity() {
                         throw e
                     } catch (e: Exception) {
                         if (e is ServerException && e.status == 409) {
-                            binding.tilRegisterEmail.error = e.message
+                            binding.tilRegisterEmail.error = getString(R.string.msg_email_registered) + ". Inicia sesión."
                             binding.etRegisterEmail.requestFocus()
-                        } else binding.root.showFeedback(e.message ?: "No se pudo conectar con el servidor. Revisa tu conexión")
+                        } else {
+                            binding.root.showFeedback(registrationFeedback(e), FeedbackTone.ERROR)
+                        }
                     } finally {
                         binding.btnRegister.isEnabled = true
                         binding.btnBack.isEnabled = true
@@ -116,6 +121,17 @@ class RegisterActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    private fun registrationFeedback(error: Exception): String {
+        if (error is ServerException && error.status == 400) {
+            return error.profileValidationFeedback() ?: when (error.message) {
+                "Correo inválido" -> getString(R.string.msg_email_invalid)
+                "La contraseña debe tener entre 6 y 1024 caracteres" -> "La contraseña debe tener entre 6 y 1024 caracteres."
+                else -> "Revisa los datos del formulario e inténtalo de nuevo."
+            }
+        }
+        return error.connectionFeedback(getString(R.string.msg_register_save_error))
     }
 
     // Quita los mensajes anteriores antes de revisar de nuevo el formulario.

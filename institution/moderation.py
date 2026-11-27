@@ -1,9 +1,11 @@
 """Moderación autenticada y bandeja transaccional; ninguna credencial se distribuye en el APK."""
 import argparse
+import base64
 import hashlib
 import hmac
 import html
 import json
+import math
 import os
 import re
 import secrets
@@ -13,6 +15,8 @@ import urllib.request
 import urllib.error
 from datetime import datetime, timezone
 from uuid import uuid4
+
+MAX_PHOTO_BYTES = 20 * 1024 * 1024
 
 
 class ModerationError(Exception):
@@ -47,6 +51,12 @@ class Moderation:
                     id TEXT PRIMARY KEY, author TEXT NOT NULL REFERENCES accounts(id),
                     category TEXT NOT NULL, created_at INTEGER NOT NULL,
                     state TEXT NOT NULL DEFAULT 'EN_VALIDACION');
+                CREATE INDEX IF NOT EXISTS moderation_reports_author ON moderation_reports(author);
+                CREATE TABLE IF NOT EXISTS report_details (
+                    report_id TEXT PRIMARY KEY REFERENCES moderation_reports(id),
+                    ticket INTEGER NOT NULL, description TEXT NOT NULL, location TEXT NOT NULL,
+                    latitude REAL, longitude REAL, location_confirmed INTEGER NOT NULL,
+                    photo BYTEA);
                 CREATE TABLE IF NOT EXISTS decisions (
                     id TEXT PRIMARY KEY, report_id TEXT UNIQUE NOT NULL REFERENCES moderation_reports(id),
                     state TEXT NOT NULL, reason TEXT NOT NULL, decided_at TEXT NOT NULL,
@@ -213,11 +223,18 @@ class Moderation:
         return token
 
     def sync(self, actor, data, categories):
-        """Vincula un reporte al ciudadano autenticado; nunca acepta un destinatario del cliente."""
+        """Guarda un reporte del ciudadano autenticado y permite completar registros históricos."""
         if actor['role'] != 'CIUDADANO':
             raise ModerationError(403, 'Solo el autor puede sincronizar su reporte')
-        if set(data) != {'id', 'category', 'created_at'} or not isinstance(data['id'], str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,100}', data['id']) or data['category'] not in categories or type(data['created_at']) is not int or data['created_at'] <= 0:
+        metadata = {'id', 'category', 'created_at'}
+        fields = ('ticket', 'description', 'location', 'latitude', 'longitude', 'location_confirmed')
+        keys = set(data)
+        if (keys not in (metadata, metadata.union(fields), metadata.union(fields, {'photo'}))
+                or not isinstance(data['id'], str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,100}', data['id'])
+                or data['category'] not in categories or type(data['created_at']) is not int
+                or not 0 < data['created_at'] < 2**63):
             raise ModerationError(400, 'Reporte inválido')
+        details = None if keys == metadata else self.report_details(data, fields)
         with self.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             old = db.execute('SELECT * FROM moderation_reports WHERE id=?', (data['id'],)).fetchone()
@@ -227,7 +244,62 @@ class Moderation:
             else:
                 db.execute('INSERT INTO moderation_reports(id,author,category,created_at) VALUES (?,?,?,?)',
                            (data['id'], actor['id'], data['category'], data['created_at']))
+            if details is not None:
+                previous = db.execute('''SELECT ticket,description,location,latitude,longitude,location_confirmed,photo
+                    FROM report_details WHERE report_id=?''', (data['id'],)).fetchone()
+                if previous is None:
+                    db.execute('INSERT INTO report_details VALUES (?,?,?,?,?,?,?,?)', (data['id'], *details))
+                elif tuple(previous)[:6] != details[:6] or (
+                        previous['photo'] is not None and details[-1] is not None and bytes(previous['photo']) != details[-1]):
+                    raise ModerationError(409, 'El reporte ya tiene otro contenido')
+                elif previous['photo'] is None and details[-1] is not None:
+                    db.execute('UPDATE report_details SET photo=? WHERE report_id=?', (details[-1], data['id']))
         return {'synced': True}
+
+    @staticmethod
+    def report_details(data, fields):
+        ticket = data['ticket']
+        if type(ticket) is not int or not 0 <= ticket < 2**31 or type(data['location_confirmed']) is not bool:
+            raise ModerationError(400, 'Referencia o confirmación de ubicación inválida')
+        for field in ('description', 'location'):
+            if not isinstance(data[field], str) or '\0' in data[field]:
+                raise ModerationError(400, 'Texto de reporte inválido')
+        for field, limit in (('latitude', 90), ('longitude', 180)):
+            value = data[field]
+            if value is not None and (type(value) not in (int, float) or not -limit <= value <= limit
+                                      or not math.isfinite(value)):
+                raise ModerationError(400, 'Coordenadas inválidas')
+        photo = None
+        if 'photo' in data:
+            try:
+                photo = base64.b64decode(data['photo'], validate=True)
+                if not 0 < len(photo) <= MAX_PHOTO_BYTES:
+                    raise ValueError()
+            except (TypeError, ValueError):
+                raise ModerationError(400, 'Fotografía inválida o mayor a 20 MiB')
+        return (*(data[key] for key in fields[:-1]), int(data['location_confirmed']), photo)
+
+    def history(self, actor):
+        query = '''SELECT r.id,r.category,r.created_at,a.email AS user_email,
+            p.ticket,p.description,p.location,p.latitude,p.longitude,p.location_confirmed,
+            CASE WHEN p.photo IS NULL THEN 0 ELSE 1 END AS has_photo,
+            d.id AS decision_id,d.state,d.reason,d.decided_at,d.admin_id
+            FROM report_details p JOIN moderation_reports r ON r.id=p.report_id
+            JOIN accounts a ON a.id=r.author LEFT JOIN decisions d ON d.report_id=r.id'''
+        scope, parameters = ('', ()) if actor['role'] == 'ADMINISTRADOR' else (' WHERE r.author=?', (actor['id'],))
+        with self.connect() as db:
+            rows = db.execute(query + scope + ' ORDER BY r.created_at DESC, r.id', parameters).fetchall()
+        return {'reports': [dict(row) for row in rows]}
+
+    def report_photo(self, actor, report_id):
+        scope, parameters = ('', (report_id,)) if actor['role'] == 'ADMINISTRADOR' else (
+            ' AND r.author=?', (report_id, actor['id']))
+        with self.connect() as db:
+            row = db.execute('''SELECT p.photo FROM report_details p
+                JOIN moderation_reports r ON r.id=p.report_id WHERE r.id=?''' + scope, parameters).fetchone()
+        if not row or row['photo'] is None:
+            raise ModerationError(404, 'Fotografía no disponible')
+        return bytes(row['photo'])
 
     def admin(self, actor):
         """Exige el rol consultado en la cuenta del servidor."""

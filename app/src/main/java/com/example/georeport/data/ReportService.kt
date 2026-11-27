@@ -3,29 +3,39 @@ package com.example.georeport.data
 import android.content.Context
 import android.content.ContentValues
 import com.example.georeport.domain.*
+import org.json.JSONObject
+import java.io.File
 
 data class Tracking(val report: IncidentReport, val state: ReportState, val institution: String?, val receipt: String?, val receivedAt: String?)
 enum class ReportSaveResult { FAILED, LOCAL_ONLY, SYNCED }
 
 data class ReportEvent(val from: String, val to: String, val at: Long, val actor: String, val note: String)
 
-/** Conserva el almacenamiento local; las aprobaciones y rechazos se autorizan en el servidor. */
-class ReportService internal constructor(private val users: UserStore, private val store: ReportStore) {
-    constructor(context: Context) : this(UserStore(context), ReportStore(context))
+/** Guarda los reportes en el servidor y mantiene una copia local para consultas y reintentos. */
+class ReportService internal constructor(
+    private val users: UserStore,
+    private val store: ReportStore,
+    private val photos: PhotoStorage? = null
+) {
+    constructor(context: Context) : this(UserStore(context), ReportStore(context), PhotoStorage(context))
     private fun identity() = checkNotNull(users.sessionIdentity()) { "Inicia sesión nuevamente" }
     fun list(): List<Tracking> {
         val (email, role) = identity()
         return store.getAll().filter { ReportPolicy.canRead(role, email, it.userEmail) }.map { tracking(it) }
     }
-    fun detail(id: String): Tracking = list().firstOrNull { it.report.id == id }
-        ?: error("Reporte no disponible para esta sesión")
+    fun detail(id: String): Tracking {
+        val (email, role) = identity()
+        val report = store.find(id)
+        check(report != null && ReportPolicy.canRead(role, email, report.userEmail)) { "Reporte no disponible para esta sesión" }
+        return tracking(report)
+    }
     private fun tracking(report: IncidentReport): Tracking = store.database.readableDatabase.rawQuery(
         "SELECT state,institution,receipt,received_at FROM workflow WHERE report_key=?", arrayOf(report.id)
     ).use { c ->
         if (!c.moveToFirst()) Tracking(report, ReportState.ENVIADO, null, null, null)
         else Tracking(report, ReportState.valueOf(c.getString(0)), c.getString(1), c.getString(2), c.getString(3))
     }
-    /** Valida y guarda el reporte local antes de intentar sincronizar sus metadatos. */
+    /** Conserva el mismo identificador si debe reintentar el envío. */
     fun create(report: IncidentReport): Boolean = createWithResult(report) != ReportSaveResult.FAILED
 
     fun createWithResult(report: IncidentReport): ReportSaveResult {
@@ -33,8 +43,11 @@ class ReportService internal constructor(private val users: UserStore, private v
         check(role == Role.CIUDADANO && report.userEmail == email) { "No autorizado" }
         require(IncidentTypes.accepts(report.category)) { "Tipo de incidencia inválido" }
         if (!store.save(report)) return ReportSaveResult.FAILED
-        // Conserva el reporte en el teléfono si el servidor no confirma sus metadatos.
-        return if (ModerationClient.connected(email) && runCatching { ModerationClient.sync(report) }.isSuccess) {
+        return if (runCatching {
+            val photo = photos?.resolve(report.photoPath)
+            check(report.photoPath == null || photo != null) { "Fotografía no disponible" }
+            ModerationClient.sync(report, photo, ModerationClient.sessionToken(email))
+        }.isSuccess) {
             ReportSaveResult.SYNCED
         } else ReportSaveResult.LOCAL_ONLY
     }
@@ -64,14 +77,62 @@ class ReportService internal constructor(private val users: UserStore, private v
         ModerationClient.connect(token, email, role.name)
         synchronize()
     }
-    /** Reintenta metadatos locales; repetir la sincronización no genera decisiones ni correos. */
-    fun synchronize() {
+    private fun upload(report: IncidentReport, secret: String) =
+        ModerationClient.sync(report, photos?.resolve(report.photoPath), secret)
+
+    /** Recupera el historial y completa los reportes locales del ciudadano. */
+    fun synchronize() = synchronized(syncLock) {
         val (email, role) = identity()
-        if(role == Role.CIUDADANO && ModerationClient.connected(email)) {
-            store.getAll().filter { it.userEmail == email }.forEach { ModerationClient.sync(it) }
-        } else if (role == Role.ADMINISTRADOR) {
-            ModerationClient.sessionToken(email)
-            store.getAll().forEach { ModerationClient.importReport(it) }
+        val secret = ModerationClient.sessionToken(email)
+        val history = ModerationClient.history(secret)
+        check(identity() == (email to role)) { "La sesión cambió" }
+        val remotePhotos = mutableMapOf<String, Boolean>()
+        for (index in 0 until history.length()) {
+            val row = history.getJSONObject(index)
+            val report = IncidentReport(
+                ticket = row.getInt("ticket"),
+                userEmail = row.getString("user_email"),
+                category = row.getString("category"),
+                description = row.getString("description"),
+                location = row.getString("location"),
+                latitude = row.optDouble("latitude").takeIf { it.isFinite() },
+                longitude = row.optDouble("longitude").takeIf { it.isFinite() },
+                photoPath = null,
+                createdAt = row.getLong("created_at"),
+                id = row.getString("id"),
+                locationConfirmed = row.getInt("location_confirmed") == 1,
+                hasRemotePhoto = row.getInt("has_photo") == 1
+            )
+            check(ReportPolicy.canRead(role, email, report.userEmail)) { "Reporte no autorizado" }
+            store.cacheRemote(report)
+            remotePhotos[report.id] = report.hasRemotePhoto
+            if (!row.isNull("decision_id")) applyDecision(report.id, row, row.getString("decision_id"))
+        }
+        if (role == Role.CIUDADANO) {
+            var pending = 0
+            store.getAll().filter { it.userEmail == email }.forEach { report ->
+                val remotePhoto = remotePhotos[report.id]
+                if (remotePhoto == null || (!remotePhoto && photos?.resolve(report.photoPath) != null)) {
+                    try {
+                        upload(report, secret)
+                    } catch (e: ServerException) {
+                        if (e.status !in listOf(400, 409, 413)) throw e
+                        pending++
+                    }
+                }
+            }
+            check(pending == 0) { "$pending reporte(s) pendiente(s) de sincronización" }
+        }
+    }
+
+    fun photoFile(report: IncidentReport): File? {
+        val (email, role) = identity()
+        check(ReportPolicy.canRead(role, email, report.userEmail)) { "Reporte no autorizado" }
+        val storage = photos ?: return null
+        storage.resolve(report.photoPath)?.let { return it }
+        if (!report.hasRemotePhoto) return null
+        return storage.restore(report.id) {
+            ModerationClient.downloadPhoto(report.id, it, ModerationClient.sessionToken(email))
         }
     }
     /** Consulta el servidor y recupera decisiones confirmadas cuya respuesta se perdió. */
@@ -93,9 +154,7 @@ class ReportService internal constructor(private val users: UserStore, private v
         return ModerationClient.retry(id)
     }
     /** Replica una decisión durable una sola vez, preservando su fecha, motivo y administrador originales. */
-    private fun applyDecision(id: String, result: org.json.JSONObject) {
-        check(identity().second == Role.ADMINISTRADOR) { "No autorizado" }
-        val event = result.getString("id")
+    private fun applyDecision(id: String, result: JSONObject, event: String = result.getString("id")) {
         val next = ReportState.valueOf(result.getString("state"))
         require(next in listOf(ReportState.APROBADO, ReportState.RECHAZADO))
         val db = store.database.writableDatabase
@@ -158,7 +217,11 @@ class ReportService internal constructor(private val users: UserStore, private v
         require(pinned == null || pinned == institution.id) { "Reintenta con el destinatario original: $pinned" }
         attempt(id, institution.id, "INICIADO")
         try {
-            val receipt = client.send(report.report, institution.id)
+            val incident = report.report
+            val receipt = client.send(
+                if (incident.hasRemotePhoto) incident.copy(photoPath = photoFile(incident)?.absolutePath) else incident,
+                institution.id
+            )
             change(id, ReportState.CANALIZADO, "Recepción confirmada por API simulada", institution.name, receipt.id, receipt.at)
             attempt(id, institution.id, "RECIBIDO ${receipt.id}")
         } catch (e: Exception) {
@@ -219,5 +282,8 @@ class ReportService internal constructor(private val users: UserStore, private v
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
     }
-    companion object { private val sendLock = Any() }
+    companion object {
+        private val sendLock = Any()
+        private val syncLock = Any()
+    }
 }

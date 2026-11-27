@@ -1,6 +1,7 @@
 from institution.test_database import isolated_database
 """Pruebas HTTP del login único y de los permisos del administrador."""
 import hashlib
+import base64
 import json
 from pathlib import Path
 import tempfile
@@ -38,13 +39,13 @@ class LoginTest(unittest.TestCase):
         self.thread.join()
         self.tmp.cleanup()
 
-    def request(self, path, data=None, token=''):
+    def request(self, path, data=None, token='', *, binary=False):
         request = urllib.request.Request(self.url+path, data=None if data is None else json.dumps(data).encode(),
             headers={'Content-Type': 'application/json', 'Authorization': 'Bearer '+token,
                      'Idempotency-Key': 'login-test:obras-demo'})
         try:
             with urllib.request.urlopen(request, timeout=3) as response:
-                return response.status, json.load(response)
+                return response.status, response.read() if binary else json.load(response)
         except urllib.error.HTTPError as error:
             return error.code, json.load(error)
 
@@ -95,6 +96,45 @@ class LoginTest(unittest.TestCase):
         self.assertEqual(403, self.request('/moderation/reports/test/decision', dict(state='APROBADO', reason=''), token)[0])
         self.assertEqual(401, self.request('/reports', {}, token)[0])
         self.assertEqual(401, self.request('/institutions', token=token)[0])
+
+    def test_report_history_and_original_photo_are_persistent_and_private(self):
+        token = self.login('citizen@example.com')
+        admin = self.login()
+        other = self.moderation.provision('another-citizen', 'other@example.com', 'CIUDADANO')
+        path = '/moderation/reports'
+        metadata = dict(id='citizen-report', category=CATEGORIES[0], created_at=1795467600000)
+        self.assertEqual(200, self.request(path, metadata, token)[0])
+        decision = self.request(path+'/citizen-report/decision', dict(state='APROBADO', reason=''), admin)[1]
+        photo = bytes(range(256)) * 100
+        report = dict(metadata, ticket=23456, description='Daño en la calzada', location='Calle principal',
+                      latitude=-2.190123456, longitude=-79.880123456, location_confirmed=True)
+        self.assertEqual(400, self.request(path, dict(report, photo='inválida'), token)[0])
+        self.assertEqual([], self.request(path, token=token)[1]['reports'])
+        self.assertEqual(200, self.request(path, report, token)[0])
+        report['photo'] = base64.b64encode(photo).decode()
+        for _ in range(2):
+            self.assertEqual(200, self.request(path, report, token)[0])
+        self.assertEqual(409, self.request(path, dict(report, description='Otro contenido'), token)[0])
+        self.assertEqual(409, self.request(path, report, other)[0])
+        self.assertEqual(400, self.request(path, dict(report, user_email='other@example.com'), token)[0])
+        self.assertEqual(403, self.request(path, report, admin)[0])
+
+        history = self.request(path, token=self.login('citizen@example.com'))[1]['reports']
+        self.assertEqual(1, len(history))
+        row = history[0]
+        for key in ('id', 'ticket', 'category', 'description', 'location', 'latitude', 'longitude', 'created_at'):
+            self.assertEqual(report[key], row[key])
+        self.assertEqual(('citizen@example.com', 1, 1, decision['id'], 'APROBADO'),
+                         tuple(row[key] for key in ('user_email', 'location_confirmed', 'has_photo', 'decision_id', 'state')))
+        self.assertNotIn('photo', row)
+        self.assertEqual(history, self.request(path, token=admin)[1]['reports'])
+        self.assertEqual([], self.request(path, token=other)[1]['reports'])
+        photo_path = path+'/citizen-report/photo'
+        self.assertEqual((200, photo), self.request(photo_path, token=token, binary=True))
+        self.assertEqual((200, photo), self.request(photo_path, token=admin, binary=True))
+        self.assertEqual(404, self.request(photo_path, token=other)[0])
+        reopened = Moderation(self.path)
+        self.assertEqual(photo, reopened.report_photo(reopened.authenticate(token), 'citizen-report'))
 
     def test_logout_expiry_and_wrong_role_import(self):
         token = self.login()

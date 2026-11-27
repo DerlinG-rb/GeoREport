@@ -33,8 +33,9 @@ El registro público y el login de la app utilizan el servidor PostgreSQL. El ro
 determina la cuenta remota y el registro público solo crea ciudadanos. Android
 conserva una copia del perfil y una credencial cifrada; la reinstalación no elimina
 la cuenta remota. Las cuentas antiguas que nunca llegaron al servidor deben
-importarse antes de borrar la app o registrarse de nuevo. El historial completo
-y las fotografías siguen siendo locales. Consulte [POSTGRESQL.md](POSTGRESQL.md).
+importarse antes de borrar la app o registrarse de nuevo. Al abrir «Mis reportes»
+con conexión, Android recupera el historial guardado en PostgreSQL y sincroniza
+los reportes pendientes del ciudadano. Consulte [POSTGRESQL.md](POSTGRESQL.md).
 
 ## API y portal
 
@@ -69,8 +70,11 @@ Todas las rutas de datos exigen `Authorization: Bearer CLAVE`. HTML/JS/CSS de ac
 | POST `/reports` | Integración | Comprobante `{receipt_id, received_at}`; 201 nuevo, 200 reintento |
 | GET `/reports` | Institución | Sus recepciones, sin fotografía en el listado (hasta 500) |
 | GET `/reports/{receipt_id}` | Institución propietaria | Detalle y copia JPEG, 404 para otra institución |
+| POST `/moderation/reports` | Ciudadano | Guarda su reporte y foto original con el identificador del reporte |
+| GET `/moderation/reports` | Ciudadano o administrador | Historial propio para ciudadanos y todos los reportes para administradores |
+| GET `/moderation/reports/{id}/photo` | Autor o administrador | Fotografía original privada |
 
-POST incluye exclusivamente `report_id`, `category`, `description`, `location: {latitude, longitude}`, `created_at` ISO con zona, `photo` como `data:image/jpeg;base64,...` e `institution`. Requiere cabecera `Idempotency-Key: report_id:institution`. Valida categoría/destinatario, coordenadas finitas/rangos, campos, fecha y tamaño/formato JPEG. Los nombres/contactos/campos extra se rechazan. La app exporta una copia JPEG limitada y sin EXIF; conserva la fotografía original privada.
+El POST institucional `/reports` incluye exclusivamente `report_id`, `category`, `description`, `location: {latitude, longitude}`, `created_at` ISO con zona, `photo` como `data:image/jpeg;base64,...` e `institution`. Requiere cabecera `Idempotency-Key: report_id:institution`. Valida categoría/destinatario, coordenadas finitas/rangos, campos, fecha y tamaño/formato JPEG. Los nombres/contactos/campos extra se rechazan. La app exporta una copia JPEG limitada y sin EXIF para la institución. La fotografía original queda en el historial privado.
 
 PostgreSQL impone unicidad `(report_id, institution)` dentro de una transacción. Un reintento idéntico devuelve exactamente el comprobante original; contenido distinto devuelve 409. La app fija destinatario al primer intento: ante resultado incierto reintenta con ese destinatario para evitar doble canalización. El estado sigue APROBADO si falla o se pierde la respuesta; CANALIZADO y comprobante se escriben juntos después de recibir confirmación. Cada intento registra fecha, destinatario y resultado/error. No se registran claves ni fotografías en logs.
 

@@ -1,7 +1,11 @@
 package com.example.georeport.data
 
+import android.util.Base64
+import android.util.Base64OutputStream
 import com.example.georeport.BuildConfig
+import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -41,7 +45,7 @@ object ModerationClient {
         return result
     }
 
-    fun sessionToken(actor: String): String {
+    @Synchronized fun sessionToken(actor: String): String {
         check(connected(actor)) { "La sesión del servidor expiró. Cierra sesión e inicia nuevamente" }
         return checkNotNull(token)
     }
@@ -74,9 +78,48 @@ object ModerationClient {
             .put("created_at", report.createdAt).put("email", report.userEmail))
     }
 
-    /** Sincroniza metadatos; el servidor obtiene el autor a partir de la credencial. */
-    fun sync(report: IncidentReport) {
-        request("/reports", JSONObject().put("id", report.id).put("category", report.category).put("created_at", report.createdAt))
+    /** Envía el reporte y su evidencia en una sola operación idempotente. */
+    fun sync(report: IncidentReport, photo: File?, secret: String) {
+        val body = JSONObject()
+            .put("id", report.id).put("category", report.category).put("created_at", report.createdAt)
+            .put("ticket", report.ticket).put("description", report.description).put("location", report.location)
+            .put("latitude", report.latitude ?: JSONObject.NULL).put("longitude", report.longitude ?: JSONObject.NULL)
+            .put("location_confirmed", report.locationConfirmed)
+        if (photo == null) {
+            request("/reports", body, secret)
+            return
+        }
+        val size = photo.length()
+        require(size in 1..PhotoStorage.MAX_IMAGE_BYTES) { "Fotografía inválida" }
+        val prefix = (body.toString().dropLast(1) + ",\"photo\":\"").toByteArray(Charsets.UTF_8)
+        val suffix = "\"}".toByteArray(Charsets.UTF_8)
+        exchange("/reports", secret, true) { connection ->
+            prepareJsonPost(connection)
+            connection.setFixedLengthStreamingMode(prefix.size + ((size + 2) / 3) * 4 + suffix.size)
+            connection.outputStream.use { output ->
+                output.write(prefix)
+                Base64OutputStream(output, Base64.NO_WRAP or Base64.NO_CLOSE).use { encoded ->
+                    photo.inputStream().use { it.copyTo(encoded) }
+                }
+                output.write(suffix)
+            }
+            response(connection, secret).close()
+        }
+    }
+
+    fun history(secret: String): JSONArray = request("/reports", secret = secret).getJSONArray("reports")
+
+    fun downloadPhoto(id: String, destination: File, secret: String) {
+        require(id.matches(Regex("[A-Za-z0-9_-]{1,100}")))
+        exchange("/reports/$id/photo", secret, true) { connection ->
+            response(connection, secret).use { input ->
+                val length = connection.contentLengthLong
+                check(length in 1..PhotoStorage.MAX_IMAGE_BYTES) { "Tamaño de fotografía inválido" }
+                destination.outputStream().use { output ->
+                    check(input.copyTo(output) == length) { "Fotografía incompleta" }
+                }
+            }
+        }
     }
 
     /** Solicita una decisión idempotente; solo el servidor determina administrador y destinatario. */
@@ -94,7 +137,35 @@ object ModerationClient {
     fun retry(id: String): JSONObject = request("/reports/$id/retry", JSONObject())
 
     /** Ejecuta JSON por HTTPS, sin redirecciones ni persistencia de secretos. */
-    private fun request(path: String, body: JSONObject? = null, secret: String? = token, authenticated: Boolean = true): JSONObject {
+    private fun request(path: String, body: JSONObject? = null, secret: String? = token, authenticated: Boolean = true): JSONObject =
+        exchange(path, secret, authenticated) { connection ->
+            if (body != null) {
+                prepareJsonPost(connection)
+                connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            }
+            JSONObject(response(connection, secret).bufferedReader().use { it.readText() })
+        }
+
+    private fun prepareJsonPost(connection: HttpURLConnection) {
+        connection.requestMethod = "POST"
+        connection.doOutput = true
+        connection.setRequestProperty("Content-Type", "application/json")
+    }
+
+    private fun response(connection: HttpURLConnection, secret: String?): java.io.InputStream {
+        val code = connection.responseCode
+        if (code in 200..299) return connection.inputStream
+        if (code == 401 && secret != null) synchronized(this) {
+            if (secret == token) disconnect()
+        }
+        val message = runCatching {
+            val body = connection.errorStream?.bufferedReader()?.use { it.readText() } ?: "{}"
+            JSONObject(body).optString("error")
+        }.getOrNull()
+        throw ServerException(code, message?.takeIf { it.isNotBlank() } ?: "Servidor no disponible (HTTP $code)")
+    }
+
+    private inline fun <T> exchange(path: String, secret: String?, authenticated: Boolean, block: (HttpURLConnection) -> T): T {
         if (authenticated) require(!secret.isNullOrBlank()) { "Inicia sesión nuevamente para acceder al servidor" }
         val url = URL(BuildConfig.INSTITUTION_URL.trimEnd('/') + "/moderation" + path)
         require(url.protocol == "https" || (BuildConfig.DEBUG && url.protocol == "http")) { "Se requiere HTTPS" }
@@ -103,17 +174,7 @@ object ModerationClient {
             connection.connectTimeout = 10_000; connection.readTimeout = 20_000
             connection.instanceFollowRedirects = false
             if (authenticated) connection.setRequestProperty("Authorization", "Bearer $secret")
-            if(body != null) {
-                connection.requestMethod = "POST"; connection.doOutput = true
-                connection.setRequestProperty("Content-Type", "application/json")
-                connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-            }
-            val code = connection.responseCode
-            val stream = if(code in 200..299) connection.inputStream else connection.errorStream
-            val result = JSONObject(stream?.bufferedReader()?.use { it.readText() } ?: "{}")
-            if (code == 401 && authenticated && secret == token) disconnect()
-            if (code !in 200..299) throw ServerException(code, result.optString("error", "Servidor no disponible: HTTP $code"))
-            return result
+            return block(connection)
         } finally { connection.disconnect() }
     }
 }

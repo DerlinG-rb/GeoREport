@@ -1,3 +1,4 @@
+import base64
 import os
 from pathlib import Path
 import tempfile
@@ -20,7 +21,10 @@ class MigrationTest(unittest.TestCase):
         Repository(self.source)
         self.token = service.provision('owner', 'owner@example.com', 'CIUDADANO')
         self.actor = service.authenticate(self.token)
-        service.sync(self.actor, dict(id='report', category='Bache', created_at=1795467600000), ['Bache'])
+        self.photo = b'\xff\xd8\xff\xd9'
+        service.sync(self.actor, dict(id='report', category='Bache', created_at=1795467600000, ticket=12345,
+                     description='Bache grande', location='Calle', latitude=-2.19, longitude=-79.88,
+                     location_confirmed=True, photo=base64.b64encode(self.photo).decode()), ['Bache'])
         admin = service.authenticate(service.provision('admin', 'admin@example.com', 'ADMINISTRADOR'))
         self.event = service.decide(admin, 'report', dict(state='APROBADO', reason=''))['id']
         service.read_notification(self.actor, self.event)
@@ -32,12 +36,14 @@ class MigrationTest(unittest.TestCase):
         self.assertEqual(before, self.source.read_bytes())
         self.assertEqual(2, counts['accounts'])
         self.assertEqual(1, counts['notification_reads'])
+        self.assertEqual(1, counts['report_details'])
         service = Moderation(self.target)
         self.assertEqual(self.actor, service.authenticate(self.token))
         item = service.inbox(self.actor)['items'][0]
         self.assertTrue(item['is_read'])
         self.assertEqual(self.event, item['id'])
         self.assertEqual(1795467600000, self._created_at())
+        self.assertEqual(self.photo, service.report_photo(self.actor, 'report'))
         migrate(self.source, self.target)
         self.assertEqual(1, len(service.inbox(self.actor)['items']))
 

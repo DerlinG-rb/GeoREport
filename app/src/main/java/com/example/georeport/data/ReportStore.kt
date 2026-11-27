@@ -18,7 +18,8 @@ data class IncidentReport(
     val photoPath: String?,
     val createdAt: Long,
     val id: String = java.util.UUID.randomUUID().toString(),
-    val locationConfirmed: Boolean = false
+    val locationConfirmed: Boolean = false,
+    val hasRemotePhoto: Boolean = false
 )
 
 /** Incremental, transactional persistence. Call disk operations on Dispatchers.IO. */
@@ -43,6 +44,34 @@ class ReportStore internal constructor(internal val database: Database) {
                 while (cursor.moveToNext()) add(JSONObject(cursor.getString(0)).toIncidentReport())
             }
         }
+
+    internal fun find(id: String): IncidentReport? =
+        database.readableDatabase.rawQuery("SELECT payload FROM reports WHERE report_key=?", arrayOf(id)).use { cursor ->
+            if (cursor.moveToFirst()) JSONObject(cursor.getString(0)).toIncidentReport() else null
+        }
+
+    internal fun cacheRemote(report: IncidentReport) {
+        val db = database.writableDatabase
+        db.beginTransaction()
+        try {
+            val previous = find(report.id)
+            if (previous == null) {
+                insertReport(db, report)
+            } else {
+                val cached = report.copy(photoPath = previous.photoPath.takeIf { previous.userEmail == report.userEmail })
+                if (cached != previous) {
+                    db.update("reports", ContentValues().apply {
+                        put("payload", cached.toJson().toString())
+                        put("photo_path", cached.photoPath)
+                    }, "report_key=?", arrayOf(cached.id))
+                    indexReport(db, cached)
+                }
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
 
     fun count(): Int = database.readableDatabase.rawQuery("SELECT COUNT(*) FROM reports", null).use {
         it.moveToFirst()
@@ -138,6 +167,7 @@ class ReportStore internal constructor(internal val database: Database) {
     fun IncidentReport.toJson(): JSONObject = JSONObject().apply {
         put("id", id)
         put("location_confirmed", locationConfirmed)
+        put("has_remote_photo", hasRemotePhoto)
         put(KEY_TICKET, ticket)
         put(KEY_USER_EMAIL, userEmail)
         put(KEY_CATEGORY, category)
@@ -160,7 +190,8 @@ class ReportStore internal constructor(internal val database: Database) {
         photoPath = optString(KEY_PHOTO_PATH).takeIf { it.isNotBlank() },
         createdAt = optLong(KEY_CREATED_AT),
         id = optString("id").takeIf { it.isNotBlank() } ?: java.util.UUID.randomUUID().toString(),
-        locationConfirmed = optBoolean("location_confirmed", false)
+        locationConfirmed = optBoolean("location_confirmed", false),
+        hasRemotePhoto = optBoolean("has_remote_photo", false)
     )
 
         // The production constructor passes only applicationContext, never an Activity.

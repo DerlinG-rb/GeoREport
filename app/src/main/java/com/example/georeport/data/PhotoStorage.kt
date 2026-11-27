@@ -22,6 +22,24 @@ class PhotoStorage(context: Context) {
         return file.takeIf { it.parentFile == directory.canonicalFile && it.isFile }
     }
 
+    internal fun restore(reportId: String, download: (File) -> Unit): File {
+        require(reportId.matches(Regex("[A-Za-z0-9_-]{1,100}")))
+        val target = File(directory, "server_$reportId.image")
+        resolve(target.path)?.let { return it }
+        if (!directory.isDirectory && !directory.mkdirs() && !directory.isDirectory) {
+            throw IOException("Almacenamiento no disponible")
+        }
+        val pending = File.createTempFile("server_", ".pending", directory)
+        try {
+            download(pending)
+            dimensions(pending)
+            if (!pending.renameTo(target)) throw IOException("No se pudo guardar la fotografía descargada")
+            return target
+        } finally {
+            pending.delete()
+        }
+    }
+
     suspend fun import(uri: Uri): File {
         require(uri.scheme == "content") { "Unsupported image source" }
         if (!directory.isDirectory && !directory.mkdirs()) throw IOException("Storage unavailable")

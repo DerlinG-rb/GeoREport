@@ -2,14 +2,18 @@ package com.example.georeport.ui.auth
 
 import android.content.Intent
 import android.os.Bundle
-import com.example.georeport.ui.common.showFeedback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.example.georeport.ui.common.fitScreenContent
 import com.example.georeport.R
 import com.example.georeport.data.AuthValidator
+import com.example.georeport.data.ServerException
 import com.example.georeport.data.UserStore
 import com.example.georeport.databinding.ActivityLoginBinding
+import com.example.georeport.ui.common.FeedbackTone
+import com.example.georeport.ui.common.connectionFeedback
+import com.example.georeport.ui.common.showFeedback
+import com.example.georeport.ui.common.showFeedbackDialog
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -26,12 +30,16 @@ class LoginActivity : AppCompatActivity() {
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == RESULT_OK) {
-            binding.root.showFeedback(R.string.msg_register_success)
             result.data?.getStringExtra(RegisterActivity.EXTRA_EMAIL)?.let { email ->
                 binding.etEmail.setText(email)
                 binding.etPassword.text?.clear()
                 binding.etPassword.requestFocus()
             }
+            showFeedbackDialog(
+                FeedbackTone.SUCCESS,
+                getText(R.string.msg_register_success_title),
+                getText(R.string.msg_register_success)
+            )
         }
     }
 
@@ -67,7 +75,7 @@ class LoginActivity : AppCompatActivity() {
         }
 
         binding.tvForgotPassword.setOnClickListener {
-            binding.root.showFeedback(getString(R.string.msg_forgot_password_info))
+            binding.root.showFeedback(R.string.msg_forgot_password_info, FeedbackTone.INFO)
         }
     }
 
@@ -104,7 +112,16 @@ class LoginActivity : AppCompatActivity() {
                         throw e
                     } catch (e: Exception) {
                         userStore.clearSession()
-                        binding.root.showFeedback(e.message ?: "No se pudo conectar con el servidor. Revisa tu conexión")
+                        val message = when ((e as? ServerException)?.status) {
+                            401 -> getString(R.string.msg_login_incorrect_credentials)
+                            400 -> "Revisa el correo y la contraseña."
+                            else -> when (e.message) {
+                                "No se pudo guardar el perfil en el dispositivo", "No se pudo guardar la sesión" ->
+                                    "No se pudo guardar la sesión en este dispositivo. Inténtalo de nuevo."
+                                else -> e.connectionFeedback("No se pudo iniciar sesión. Inténtalo de nuevo.")
+                            }
+                        }
+                        binding.root.showFeedback(message, FeedbackTone.ERROR)
                     } finally {
                         binding.btnLogin.isEnabled = true
                         binding.tvGoToRegister.isEnabled = true

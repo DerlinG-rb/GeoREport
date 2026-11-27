@@ -89,8 +89,13 @@ hay que registrarse de nuevo con la versión corregida. Si aún existe en el tel
 el operador puede usar `scripts/provision_server_account.py` antes de actualizar,
 para importar su verificador y perfil sin solicitar la contraseña.
 
-El historial completo y las fotografías privadas siguen en el teléfono; este cambio
-no añade recuperación del historial entre dispositivos.
+Los datos de cada reporte y la fotografía original se guardan en PostgreSQL junto a
+su autor. «Mis reportes» recupera los reportes sincronizados al iniciar sesión en otro
+dispositivo. Los ciudadanos pueden consultar sus propios reportes y los administradores
+pueden revisarlos. Al actualizar el servidor se crea la tabla `report_details`.
+Para completar los datos de los reportes anteriores, abra «Mis reportes» con conexión
+en el dispositivo que aún tenga esos reportes y fotografías. Los detalles y fotografías
+que solo existían en un dispositivo borrado no se pueden recuperar.
 
 ## Pruebas
 

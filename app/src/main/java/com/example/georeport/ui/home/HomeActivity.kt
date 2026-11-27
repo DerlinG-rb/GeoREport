@@ -29,7 +29,12 @@ import com.example.georeport.ui.common.dp
 import com.example.georeport.ui.common.reportNavigation
 import com.google.android.material.button.MaterialButton
 import android.widget.ArrayAdapter
+import androidx.annotation.StringRes
+import com.example.georeport.ui.common.FeedbackTone
+import com.example.georeport.ui.common.geoAlertDialog
+import com.example.georeport.ui.common.setInlineFeedback
 import com.example.georeport.ui.common.showFeedback
+import com.example.georeport.ui.common.showFeedbackDialog
 import com.example.georeport.ui.common.applyGeoSecondaryButton
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -68,7 +73,6 @@ import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.mylocation.GpsMyLocationProvider
 import org.osmdroid.views.overlay.mylocation.MyLocationNewOverlay
 import java.io.File
-import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.coroutines.resume
@@ -128,7 +132,7 @@ class HomeActivity : AppCompatActivity() {
         if (isGranted) {
             launchCamera()
         } else {
-            binding.root.showFeedback(getString(R.string.msg_camera_permission_required))
+            showHomeFeedback(R.string.msg_camera_permission_required, FeedbackTone.WARNING)
         }
     }
 
@@ -142,7 +146,7 @@ class HomeActivity : AppCompatActivity() {
             enableUserLocationOverlay()
             fetchRealGpsLocation(centerMap = true)
         } else {
-            binding.root.showFeedback(getString(R.string.gps_permission_required))
+            showHomeFeedback(R.string.gps_permission_required, FeedbackTone.WARNING)
         }
     }
 
@@ -634,7 +638,7 @@ class HomeActivity : AppCompatActivity() {
         val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
         val isGpsEnabled = lm.isProviderEnabled(LocationManager.GPS_PROVIDER)
         if (!isGpsEnabled) {
-            binding.root.showFeedback(getString(R.string.gps_disabled_prompt))
+            showHomeFeedback(R.string.gps_disabled_prompt, FeedbackTone.WARNING)
         }
     }
 
@@ -788,7 +792,7 @@ class HomeActivity : AppCompatActivity() {
             when (stage) {
                 Stage.CAPTURE -> {
                     if (photoJob?.isActive == true) return@setOnClickListener
-                    if (selectedPhotoPath == null) binding.root.showFeedback(R.string.msg_photo_required)
+                    if (selectedPhotoPath == null) showHomeFeedback(R.string.msg_photo_required, FeedbackTone.WARNING)
                     else showStage(Stage.REVIEW)
                 }
                 Stage.REVIEW -> validateAndSubmitReport(confirm = true)
@@ -808,7 +812,7 @@ class HomeActivity : AppCompatActivity() {
             pickImageLauncher.launch("image/*")
         } catch (error: ActivityNotFoundException) {
             Log.e("HomeActivity", "No image picker available", error)
-            binding.root.showFeedback(R.string.msg_picker_unavailable)
+            showHomeFeedback(R.string.msg_picker_unavailable, FeedbackTone.ERROR)
         }
     }
 
@@ -839,7 +843,7 @@ class HomeActivity : AppCompatActivity() {
             deleteCameraFile(tempCameraPath)
             tempCameraPath = null
             tempCameraUri = null
-            binding.root.showFeedback(getString(R.string.msg_camera_error))
+            showHomeFeedback(R.string.msg_camera_error, FeedbackTone.ERROR)
         }
     }
 
@@ -884,7 +888,7 @@ class HomeActivity : AppCompatActivity() {
                 throw cancelled
             } catch (error: Exception) {
                 Log.e("HomeActivity", "Cannot import photo", error)
-                binding.root.showFeedback(R.string.msg_photo_load_error)
+                showHomeFeedback(R.string.msg_photo_load_error, FeedbackTone.ERROR)
             } finally {
                 withContext(NonCancellable + Dispatchers.IO) {
                     if (!adopted) imported?.delete()
@@ -953,7 +957,7 @@ class HomeActivity : AppCompatActivity() {
         if (savingReport || photoJob?.isActive == true) return
         // 1. Validación de fotografía
         if (selectedImageUri == null || selectedPhotoPath == null) {
-            binding.root.showFeedback(getString(R.string.msg_photo_required))
+            showHomeFeedback(R.string.msg_photo_required, FeedbackTone.WARNING)
             binding.homeScrollView.smoothScrollTo(0, binding.cardPhotoEvidence.top)
             return
         }
@@ -961,7 +965,6 @@ class HomeActivity : AppCompatActivity() {
         // 2. Validación de categoría
         val selectedCategory = binding.actvIncidentCategory.text?.toString()?.trim().orEmpty()
         if (selectedCategory !in incidentCategories) {
-            binding.root.showFeedback(getString(R.string.msg_category_required))
             binding.tilIncidentCategory.error = getString(R.string.msg_category_required)
             binding.homeScrollView.smoothScrollTo(0, binding.cardIncidentCategory.top)
             return
@@ -977,10 +980,6 @@ class HomeActivity : AppCompatActivity() {
         val point = selectedIncidentPoint
         val address = binding.etLocation.text?.toString()?.trim().orEmpty()
             .ifEmpty { getString(R.string.msg_location_pinned) }
-        val coordinatesText = point?.let {
-            String.format(Locale.US, " (Lat: %.5f, Lon: %.5f)", it.latitude, it.longitude)
-        } ?: ""
-
         val ticketNumber = Random.nextInt(10000, 100000)
         val now = Date()
 
@@ -1002,20 +1001,20 @@ class HomeActivity : AppCompatActivity() {
             try {
                 val result = withContext(NonCancellable + Dispatchers.IO) {
                     if (photoStorage.resolve(report.photoPath) == null) ReportSaveResult.FAILED
-                    else ReportService(userStore, reportStore).createWithResult(report)
+                    else ReportService(this@HomeActivity).createWithResult(report)
                 }
                 if (result == ReportSaveResult.FAILED) {
-                    binding.root.showFeedback(R.string.msg_report_save_error)
+                    showHomeFeedback(R.string.msg_report_save_error, FeedbackTone.ERROR)
                     return@launch
                 }
                 // Detach saved evidence immediately so repeated taps cannot submit it twice.
                 resetForm()
                 showStage(Stage.HOME)
-                showReportSaved(ticketNumber, now, selectedCategory, address, coordinatesText, description, result)
+                showReportSaved(report.ticket, result)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                binding.root.showFeedback(R.string.msg_report_save_error)
+                showHomeFeedback(R.string.msg_report_save_error, FeedbackTone.ERROR)
             } finally {
                 savingReport = false
                 setStorageBusy(false)
@@ -1023,36 +1022,23 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
-    private fun showReportSaved(
-        ticketNumber: Int, now: Date, selectedCategory: String,
-        address: String, coordinatesText: String, description: String, result: ReportSaveResult
-    ) {
-        val dateFormat = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
-        val dateString = dateFormat.format(now)
+    private fun showHomeFeedback(@StringRes message: Int, tone: FeedbackTone) =
+        binding.root.showFeedback(message, tone, binding.bottomBar)
 
+    private fun showReportSaved(ticketNumber: Int, result: ReportSaveResult) {
         val synced = result == ReportSaveResult.SYNCED
-        val message = getString(
-            if (synced) R.string.msg_report_success_desc else R.string.msg_report_local_desc, ticketNumber
-        ) +
-                "\n\n• Categoría: $selectedCategory" +
-                "\n• Ubicación: $address$coordinatesText" +
-                "\n• Fecha: $dateString" +
-                (if (description.isNotEmpty()) "\n• Detalle: $description" else "")
-
-        MaterialAlertDialogBuilder(this)
-            .setTitle(if (synced) R.string.msg_report_success_title else R.string.msg_report_local_title)
-            .setMessage(message)
-            .setIcon(if (synced) R.drawable.ic_check_circle else R.drawable.ic_refresh)
-            .setPositiveButton(getString(R.string.dialog_btn_new_report)) { dialog, _ ->
+        showFeedbackDialog(
+            tone = if (synced) FeedbackTone.SUCCESS else FeedbackTone.WARNING,
+            title = getText(if (synced) R.string.msg_report_success_title else R.string.msg_report_local_title),
+            message = getText(if (synced) R.string.msg_report_success_desc else R.string.msg_report_local_desc),
+            detail = getString(R.string.msg_report_reference, ticketNumber),
+            secondary = getText(R.string.dialog_btn_new_report),
+            onSecondary = {
                 resetForm()
                 showStage(Stage.CAPTURE)
-                dialog.dismiss()
-            }
-            .setNegativeButton(getString(R.string.dialog_btn_ok)) { dialog, _ ->
-                dialog.dismiss()
-            }
-            .setCancelable(false)
-            .show()
+            },
+            cancelable = false
+        )
     }
 
     private fun resetForm() {
@@ -1070,7 +1056,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun showLogoutDialog() {
-        MaterialAlertDialogBuilder(this)
+        geoAlertDialog(FeedbackTone.WARNING)
             .setTitle(getString(R.string.btn_logout))
             .setMessage(getString(R.string.msg_logout_confirm))
             .setPositiveButton(getString(R.string.dialog_btn_logout)) { _, _ ->
@@ -1135,7 +1121,11 @@ class HomeActivity : AppCompatActivity() {
                 setPadding(pad, pad, pad, pad)
             }
             if (!online || items.length() == 0) body.addView(android.widget.TextView(this@HomeActivity).apply {
-                text = if (!online) "No se pudieron actualizar las notificaciones. Revisa tu conexión y sesión." else "No tienes notificaciones."
+                if (online) setInlineFeedback("No tienes notificaciones.")
+                else setInlineFeedback(
+                    "No se pudieron actualizar las notificaciones. Revisa tu conexión y sesión.",
+                    FeedbackTone.WARNING
+                )
             })
             for (i in 0 until items.length()) {
                 val item = items.getJSONObject(i)
@@ -1161,8 +1151,8 @@ class HomeActivity : AppCompatActivity() {
                     bottomMargin = (8 * resources.displayMetrics.density).toInt()
                 })
             }
-            MaterialAlertDialogBuilder(this@HomeActivity).setTitle("Notificaciones")
-                .setMessage("Toca un mensaje para marcarlo como leído.")
+            geoAlertDialog(FeedbackTone.INFO).setTitle("Notificaciones")
+                .apply { if (items.length() > 0) setMessage("Toca un mensaje para marcarlo como leído.") }
                 .setView(android.widget.ScrollView(this@HomeActivity).apply { addView(body) })
                 .setPositiveButton("Cerrar", null).show()
         }

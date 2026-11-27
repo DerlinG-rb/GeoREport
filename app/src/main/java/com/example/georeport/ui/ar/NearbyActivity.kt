@@ -103,11 +103,11 @@ class NearbyActivity : AppCompatActivity(), SensorEventListener, LocationListene
             menu.add("Ubicación")
             setOnMenuItemClickListener {
                 when (it.title.toString()) {
-                    "Ayuda" -> MaterialAlertDialogBuilder(this@NearbyActivity).setTitle("Explorar")
+                    "Ayuda" -> geoAlertDialog(FeedbackTone.INFO).setTitle("Explorar")
                         .setMessage("Asociación geográfica de reportes autorizados de esta instalación, no reconocimiento visual. Rumbo y distancia aproximados; no se conoce la altura del incidente. Apunta al entorno y toca un marcador. Los marcadores agrupados permiten elegir. Con ubicación u orientación imprecisas usa la selección manual.")
                         .setPositiveButton("Entendido", null).show()
                     "Selección manual" -> manualSelection()
-                    "Permisos" -> MaterialAlertDialogBuilder(this@NearbyActivity).setTitle("Permisos")
+                    "Permisos" -> geoAlertDialog(FeedbackTone.INFO).setTitle("Permisos")
                         .setPositiveButton("Solicitar") { _, _ -> requestPermissions() }
                         .setNeutralButton("Ajustes") { _, _ -> startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$packageName"))) }
                         .setNegativeButton("Cerrar", null).show()
@@ -125,11 +125,12 @@ class NearbyActivity : AppCompatActivity(), SensorEventListener, LocationListene
         texture = TextureView(this); overlay = Markers()
         frame.addView(texture, FrameLayout.LayoutParams(-1,-1)); frame.addView(overlay, FrameLayout.LayoutParams(-1,-1))
         val notices = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(4), dp(12), dp(4))
-            setBackgroundColor(ContextCompat.getColor(this@NearbyActivity, R.color.primary_light))
+            orientation = LinearLayout.VERTICAL
         }
-        status = TextView(this).apply { applyGeoText(14f); text = "Buscando ubicación…"; notices.addView(this) }
-        dataStatus = TextView(this).apply { applyGeoText(14f); notices.addView(this); accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+        status = TextView(this).apply { setInlineFeedback("Buscando ubicación…") }
+        dataStatus = TextView(this).apply { visibility = View.GONE }
+        notices.addView(status, LinearLayout.LayoutParams(-1, -2))
+        notices.addView(dataStatus, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
         root.addView(notices, LinearLayout.LayoutParams(-1, -2).apply { marginStart = dp(12); marginEnd = dp(12) })
         val controls = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -201,7 +202,7 @@ class NearbyActivity : AppCompatActivity(), SensorEventListener, LocationListene
                 if(queryPosition() == null) {
                     overlay.invalidate()
                     lastQueryPosition = null
-                    dataStatus.text = "Selección manual disponible"
+                    dataStatus.setInlineFeedback("Selección manual disponible")
                 } else if(queryJob?.isActive != true && SystemClock.elapsedRealtime() - queriedAt >= 30_000L) refresh()
                 delay(1000)
             }
@@ -274,15 +275,17 @@ class NearbyActivity : AppCompatActivity(), SensorEventListener, LocationListene
     /** Presenta avisos breves y oculta marcadores cuando la precisión es insuficiente. */
     private fun updateStatus() {
         val here = goodPosition()
-        status.text = when {
-            !granted(Manifest.permission.CAMERA) -> "Permiso de cámara necesario"
-            here == null -> "Ubicación imprecisa"
-            !sensorAvailable || !reliable || SystemClock.elapsedRealtimeNanos() - orientationAt !in 0..2_000_000_000L -> "Orientación imprecisa · selección manual"
-            !previewReady -> "Cámara no disponible · selección manual"
-            approximateFov -> "Campo de visión aproximado"
-            else -> ""
+        when {
+            !granted(Manifest.permission.CAMERA) ->
+                status.setInlineFeedback("Permiso de cámara necesario", FeedbackTone.WARNING)
+            here == null -> status.setInlineFeedback("Ubicación imprecisa", FeedbackTone.WARNING)
+            !sensorAvailable || !reliable || SystemClock.elapsedRealtimeNanos() - orientationAt !in 0..2_000_000_000L ->
+                status.setInlineFeedback("Orientación imprecisa. Usa la selección manual.", FeedbackTone.WARNING)
+            !previewReady ->
+                status.setInlineFeedback("Cámara no disponible. Usa la selección manual.", FeedbackTone.WARNING)
+            approximateFov -> status.setInlineFeedback("Campo de visión aproximado")
+            else -> status.setInlineFeedback("")
         }
-        status.visibility = if(status.text.isEmpty()) View.GONE else View.VISIBLE
         overlay.invalidate()
     }
     /** Cancela consultas anteriores y limpia selecciones que ya no son válidas. */
@@ -296,28 +299,33 @@ class NearbyActivity : AppCompatActivity(), SensorEventListener, LocationListene
     /** Carga los datos fuera del hilo principal y descarta respuestas obsoletas. */
     private fun refresh() {
         if(!active) return
-        val here = queryPosition() ?: run { dataStatus.text = "Ubicación imprecisa · selección manual"; return }
+        val here = queryPosition() ?: run { dataStatus.setInlineFeedback("Selección manual disponible"); return }
         val previousSelection = selectedId
         clearResults()
         val version = ++queryGeneration
         val requestedRadius = radius
         lastQueryPosition = Location(here)
-        dataStatus.text = "Actualizando…"
+        dataStatus.setInlineFeedback("Actualizando…")
         queryJob = lifecycleScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) { service.nearby(here.latitude, here.longitude, requestedRadius) }
                 if(!active || version != queryGeneration || queryPosition() == null) return@launch
                 rows = result; selectedId = previousSelection?.takeIf { id -> result.any { it.incident.id == id } }; queriedAt = SystemClock.elapsedRealtime()
                 updatedLabel = DateFormat.getTimeInstance().format(Date())
-                dataStatus.text = if(result.isEmpty()) "Sin incidencias cercanas"
-                    else "${result.size} incidencias"
+                dataStatus.setInlineFeedback(
+                    when (result.size) {
+                        0 -> "Sin incidencias cercanas"
+                        1 -> "1 incidencia cercana"
+                        else -> "${result.size} incidencias cercanas"
+                    }
+                )
                 showList(); overlay.invalidate()
             } catch(e: CancellationException) { throw e }
             catch(e: Exception) {
                 if(version != queryGeneration) return@launch
                 rows = emptyList(); updatedLabel = null; list.removeAllViews(); overlay.invalidate()
                 queriedAt = SystemClock.elapsedRealtime()
-                dataStatus.text = "No se pudo cargar · Actualizar"
+                dataStatus.setInlineFeedback("No se pudieron cargar las incidencias. Pulsa Actualizar.", FeedbackTone.ERROR)
             }
         }
     }
@@ -348,9 +356,11 @@ class NearbyActivity : AppCompatActivity(), SensorEventListener, LocationListene
                     val available = withContext(Dispatchers.IO) { service.sharedIncidents() }
                     if(!active) return@launch
                     manualRows = available.map { NearbyIncident(it, GeoProjection.Position(Double.NaN, Double.NaN)) }
-                    if(manualRows.isEmpty()) dataStatus.text = "Sin incidencias cercanas" else manualSelection(manualRows)
+                    if (manualRows.isEmpty()) dataStatus.setInlineFeedback("Sin incidencias cercanas") else manualSelection(manualRows)
                 } catch(e: CancellationException) { throw e }
-                catch(e: Exception) { dataStatus.text = "No se pudo cargar · Actualizar" }
+                catch(e: Exception) {
+                    dataStatus.setInlineFeedback("No se pudieron cargar las incidencias. Pulsa Actualizar.", FeedbackTone.ERROR)
+                }
             }
             return
         }
@@ -381,7 +391,10 @@ class NearbyActivity : AppCompatActivity(), SensorEventListener, LocationListene
                     .setPositiveButton("Cerrar", null)
                 dialog.show()
             } catch(e: CancellationException) { throw e }
-            catch(e: Exception) { clearResults(); dataStatus.text = "Incidencia no disponible · Actualizar" }
+            catch(e: Exception) {
+                clearResults()
+                dataStatus.setInlineFeedback("Incidencia no disponible. Pulsa Actualizar.", FeedbackTone.ERROR)
+            }
         }
     }
     /** Suaviza cuaterniones y proyecta orientación sin acceder a disco ni red. */
@@ -484,7 +497,7 @@ class NearbyActivity : AppCompatActivity(), SensorEventListener, LocationListene
                     if(requestGeneration == generation) { closeCamera(); cameraMessage = "Error de cámara. Usa la lista o reintenta."; updateStatus() }
                 }
             }, Handler(mainLooper))
-        } catch(e: Exception) { opening = false; cameraMessage = "Cámara no disponible: ${e.message}. Lista disponible."; updateStatus() }
+        } catch(e: Exception) { opening = false; cameraMessage = "Cámara no disponible. Lista disponible."; updateStatus() }
     }
     /** Consulta la rotación actual de la pantalla que contiene la vista. */
     @Suppress("DEPRECATION")
