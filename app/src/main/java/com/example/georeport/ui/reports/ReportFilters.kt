@@ -16,7 +16,10 @@ internal data class ReportFilters(
         val terms = normalize(query).split(Regex("\\s+")).filter { it.isNotEmpty() }
         val matching = rows.filter { row ->
             val report = row.report
-            val searchable = normalize("${report.category} ${report.description} ${report.location} ${report.ticket} ${report.id} ${row.state.displayLabel()}")
+            val searchable = normalize(
+                "${report.category} ${report.description} ${report.location} GR-${report.ticket} " +
+                    "${report.id} ${row.state.displayLabel()} ${row.institution.orEmpty()} ${row.receipt.orEmpty()}"
+            )
             (state == "Todos" || row.state.name == state) &&
                 (category == "Todas" || report.category == category) && terms.all(searchable::contains)
         }

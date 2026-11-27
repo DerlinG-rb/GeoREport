@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import com.example.georeport.domain.ReportState
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -48,6 +49,36 @@ class ReportStore internal constructor(internal val database: Database) {
     internal fun find(id: String): IncidentReport? =
         database.readableDatabase.rawQuery("SELECT payload FROM reports WHERE report_key=?", arrayOf(id)).use { cursor ->
             if (cursor.moveToFirst()) JSONObject(cursor.getString(0)).toIncidentReport() else null
+        }
+
+    internal fun handledReports(from: Long, through: Long): List<HandledReport> =
+        database.readableDatabase.rawQuery(
+            """SELECT r.payload, w.state, w.institution, w.receipt, recent.handled_at
+                FROM (
+                    SELECT report_key, MAX(at) AS handled_at FROM events
+                    WHERE new_state IN ('APROBADO', 'RECHAZADO', 'CANALIZADO', 'RESUELTO')
+                        AND at BETWEEN ? AND ?
+                    GROUP BY report_key
+                ) recent
+                JOIN reports r ON r.report_key = recent.report_key
+                JOIN workflow w ON w.report_key = recent.report_key
+                ORDER BY recent.handled_at DESC, r.report_key""",
+            arrayOf(from.toString(), through.toString())
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    val report = JSONObject(cursor.getString(0)).toIncidentReport()
+                    add(HandledReport(
+                        code = "GR-${report.ticket}",
+                        category = report.category,
+                        createdAt = report.createdAt,
+                        handledAt = cursor.getLong(4),
+                        state = ReportState.valueOf(cursor.getString(1)),
+                        institution = cursor.getString(2).orEmpty(),
+                        receipt = cursor.getString(3).orEmpty()
+                    ))
+                }
+            }
         }
 
     internal fun cacheRemote(report: IncidentReport) {

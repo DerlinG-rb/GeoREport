@@ -142,9 +142,6 @@ object ModerationClient {
 
     fun status(id: String): JSONObject = request("/reports/$id")
 
-    /** Reprograma el evento existente con la misma clave de idempotencia. */
-    fun retry(id: String): JSONObject = request("/reports/$id/retry", JSONObject())
-
     /** Ejecuta JSON por HTTPS, sin redirecciones ni persistencia de secretos. */
     private fun request(path: String, body: JSONObject? = null, secret: String? = token, authenticated: Boolean = true): JSONObject =
         exchange(path, secret, authenticated) { connection ->

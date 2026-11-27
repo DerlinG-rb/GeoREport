@@ -26,9 +26,17 @@ class ReportFiltersTest {
         assertEquals(listOf(30L, 20L, 10L), ReportFilters().apply(rows).map { it.report.createdAt })
         assertEquals(listOf(10L, 20L, 30L), ReportFilters(newest = false).apply(rows).map { it.report.createdAt })
     }
+    @Test fun searchFindsInstitutionAndReceipt() {
+        val delivery = rows.first().copy(institution = "Obras Públicas", receipt = "EXT-042")
+        val deliveries = listOf(delivery, rows[1])
+        assertEquals(delivery, ReportFilters(query = "obras publicas").apply(deliveries).single())
+        assertEquals(delivery, ReportFilters(query = "ext-042").apply(deliveries).single())
+    }
+
     @Test fun searchReferenceAndTicketAndEmptyResults() {
         assertEquals("second", ReportFilters(query = "second").apply(rows).single().report.id)
         assertEquals(3, ReportFilters(query = "123").apply(rows).size)
+        assertEquals(3, ReportFilters(query = "GR-123").apply(rows).size)
         assertTrue(ReportFilters(query = "inexistente").apply(rows).isEmpty())
         assertTrue(ReportFilters().apply(emptyList()).isEmpty())
         assertEquals(rows.size, ReportFilters().apply(rows).size)

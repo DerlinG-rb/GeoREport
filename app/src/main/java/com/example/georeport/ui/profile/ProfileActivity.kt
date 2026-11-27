@@ -50,10 +50,13 @@ class ProfileActivity : AppCompatActivity() {
         editing = savedInstanceState?.getBoolean(STATE_EDITING) == true
         var saving = false
         setContentView(binding.root)
-        val brand = brandRow()
+        val brand = brandRow().apply {
+            if (admin) importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
         binding.root.addView(brand, 0)
         binding.toolbarProfile.title = if (admin) "Cuenta" else "Mi cuenta"
         val avatar = designText("", 20f).apply {
+            if (admin) importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
             gravity = Gravity.CENTER
             minimumHeight = dp(54)
             background = roundedSurface(R.color.primary_light, 100)
@@ -77,25 +80,8 @@ class ProfileActivity : AppCompatActivity() {
                 addView(designText(if (admin) "Administrador" else "Ciudadano", 14f).apply {
                     applyStatusPill(R.color.primary_light, R.color.primary_dark)
                 })
-                if (admin) addView(designText(email, 14f))
             }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(12) })
         }, 0)
-        val navigation = reportNavigation(admin, 3) { tab ->
-            if (saving) return@reportNavigation
-            if (tab == 1 && !admin) SessionNavigation.route(this)
-            else {
-                startActivity(Intent(this, ReportsActivity::class.java).apply {
-                    putExtra("admin", admin)
-                    putExtra("deliveries", admin && tab == 2)
-                })
-                finish()
-            }
-        }
-        binding.root.addView(navigation)
-        fitScreenContent(binding.root) { window ->
-            brand.visibility = if (window.heightDp < 440) android.view.View.GONE else android.view.View.VISIBLE
-            navigation.visibility = if (window.keyboardVisible) android.view.View.GONE else android.view.View.VISIBLE
-        }
         val editableFields = listOf(binding.etProfileName, binding.etProfilePhone)
             .map { field -> field to field.keyListener }
         binding.etProfileEmail.setText(email)
@@ -137,15 +123,47 @@ class ProfileActivity : AppCompatActivity() {
             showEditState()
         }
 
+        fun withSavedChanges(action: () -> Unit) {
+            val changed = binding.etProfileName.text?.toString().orEmpty() != users.getUserName(email).orEmpty() ||
+                binding.etProfilePhone.text?.toString().orEmpty() != users.getSessionPhone()
+            if (admin && editing && changed) {
+                geoAlertDialog(FeedbackTone.WARNING)
+                    .setTitle("¿Descartar cambios del perfil?")
+                    .setMessage("Los cambios en el nombre o el teléfono todavía no se han guardado.")
+                    .setNegativeButton("Seguir editando", null)
+                    .setPositiveButton("Descartar cambios") { _, _ -> action() }
+                    .show()
+            } else action()
+        }
+
+        val navigation = reportNavigation(admin, 3) { tab ->
+            if (saving) return@reportNavigation
+            withSavedChanges {
+                if (tab == 1 && !admin) SessionNavigation.route(this)
+                else if (admin && intent.getIntExtra("adminDestination", 0) == tab) finish()
+                else {
+                    startActivity(Intent(this, ReportsActivity::class.java).apply {
+                        putExtra("admin", admin)
+                        putExtra("deliveries", admin && tab == 2)
+                    })
+                    finish()
+                }
+            }
+        }
+        binding.root.addView(navigation)
+        fitScreenContent(binding.root) { window ->
+            brand.visibility = if (window.heightDp < 440) android.view.View.GONE else android.view.View.VISIBLE
+            navigation.visibility = if (window.keyboardVisible) android.view.View.GONE else android.view.View.VISIBLE
+        }
         showSavedProfile()
         showEditState()
         onBackPressedDispatcher.addCallback(this) {
-            if (!saving) {
+            if (!saving) withSavedChanges {
                 if (editing) finishEditing() else finish()
             }
         }
         binding.toolbarProfile.setNavigationOnClickListener { onBackPressedDispatcher.onBackPressed() }
-        binding.btnCancelProfile.setOnClickListener { finishEditing() }
+        binding.btnCancelProfile.setOnClickListener { withSavedChanges { finishEditing() } }
         binding.btnSaveProfile.setOnClickListener {
             if (!editing) {
                 editing = true
@@ -196,10 +214,12 @@ class ProfileActivity : AppCompatActivity() {
             }
         }
         binding.btnProfileLogout.setOnClickListener {
-            geoAlertDialog(FeedbackTone.WARNING).setTitle("Cerrar sesión")
-                .setMessage("¿Deseas cerrar tu sesión?")
-                .setPositiveButton("Cerrar sesión") { _, _ -> SessionNavigation.logout(this) }
-                .setNegativeButton("Cancelar", null).show()
+            withSavedChanges {
+                geoAlertDialog(FeedbackTone.WARNING).setTitle("Cerrar sesión")
+                    .setMessage("¿Deseas cerrar tu sesión?")
+                    .setPositiveButton("Cerrar sesión") { _, _ -> SessionNavigation.logout(this) }
+                    .setNegativeButton("Cancelar", null).show()
+            }
         }
     }
 

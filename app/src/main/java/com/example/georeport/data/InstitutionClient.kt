@@ -22,10 +22,10 @@ interface InstitutionGateway {
     fun send(report: IncidentReport, institution: String): Receipt
 }
 
-/** Credential provided per operation by the development administrator, never persisted in APK. */
+/** Uses the current administrator session for institution discovery and delivery. */
 class InstitutionClient(private val context: Context, private val token: String) : InstitutionGateway {
     private fun request(path: String, body: JSONObject? = null, key: String? = null): String {
-        require(token.isNotBlank()) { "Introduce la clave de integración de demostración" }
+        check(token.isNotBlank()) { "La sesión del servidor expiró. Cierra sesión e inicia nuevamente" }
         val url = URL(BuildConfig.INSTITUTION_URL.trimEnd('/') + path)
         require(url.protocol == "https" || (BuildConfig.DEBUG && url.protocol == "http")) { "Se requiere HTTPS" }
         val connection = url.openConnection() as HttpURLConnection
@@ -40,7 +40,11 @@ class InstitutionClient(private val context: Context, private val token: String)
                 connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             }
             val status = connection.responseCode
-            check(status in 200..299) { "API de demostración: HTTP $status; verifica conexión, clave y campos" }
+            when (status) {
+                401 -> throw ServerException(status, "La sesión del servidor expiró. Cierra sesión e inicia nuevamente")
+                403 -> throw ServerException(status, "No autorizado")
+            }
+            check(status in 200..299) { "API de demostración: HTTP $status" }
             return connection.inputStream.bufferedReader().use { it.readText() }
         } finally { connection.disconnect() }
     }

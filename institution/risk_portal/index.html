@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gestión de Riesgos | GeoREport</title>
+  <link rel="stylesheet" href="/gestion-de-riesgos/portal.css">
+  <script src="/portal.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="shell">
+      <p class="brand">GeoREport</p>
+      <h1>Gestión de Riesgos</h1>
+      <p>Portal institucional simulado para demostración académica.</p>
+    </div>
+  </header>
+  <main class="shell">
+    <form id="access" class="panel" data-institution="riesgos-demo">
+      <h2>Acceder a la bandeja</h2>
+      <label for="token">Clave de Gestión de Riesgos</label>
+      <input id="token" type="password" required autocomplete="off" spellcheck="false">
+      <button type="submit">Entrar</button>
+    </form>
+    <section id="workspace" aria-label="Bandeja institucional" hidden>
+      <div class="actions">
+        <button id="refresh" type="button">Actualizar</button>
+        <button id="logout" class="secondary" type="button">Cerrar sesión</button>
+      </div>
+      <div class="columns">
+        <section class="panel">
+          <h2>Reportes recibidos</h2>
+          <div id="reports"></div>
+        </section>
+        <section id="detail" class="panel" aria-label="Detalle del reporte" hidden></section>
+      </div>
+    </section>
+    <p id="status" role="status" aria-live="polite"></p>
+  </main>
+</body>
+</html>

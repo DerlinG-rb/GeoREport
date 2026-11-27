@@ -19,6 +19,29 @@ Configura el remitente Gmail, su contraseña de aplicación y el secreto de recu
 iniciar el servidor. El proyecto envía los avisos de moderación y códigos de recuperación desde
 tu equipo con conexión a Internet. [Configuración de Gmail SMTP](docs/ADMIN_LOGIN.md#envío-local-con-gmail)
 
+### Probar el portal de Gestión de Riesgos
+
+Inicia PostgreSQL como se indica arriba. Si el servidor local ya está abierto, detenlo con Ctrl+C en su terminal. Luego ejecuta el lanzador desde la raíz del proyecto.
+
+```bash
+python3 scripts/run_dev_server.py
+```
+
+En una terminal interactiva, con la configuración local predeterminada, el lanzador muestra la dirección del portal y una clave temporal. Copia la clave al navegador. Se genera una nueva cada vez que reinicias el servidor.
+
+Si el puerto 8080 está ocupado y no encuentras la terminal anterior, ejecuta `ss -ltnp 'sport = :8080'` para identificar el proceso que lo usa. Android debug se conecta a ese puerto en la configuración predeterminada.
+
+Si ya configuraste `GEOREPORT_PORTAL_TOKENS` o `GEOREPORT_RISK_PORTAL_KEY`, usa tu clave existente. Para `GEOREPORT_PORTAL_TOKENS`, la entrada debe llamarse `riesgos-demo`.
+
+La clave se escribe en el navegador, al abrir la bandeja de la institución. Para derivar desde Android basta con la sesión de administrador y seleccionar y confirmar la entidad.
+
+1. Como ciudadano, registra una incidencia de **Inundaciones** con una fotografía, una descripción y un punto en el mapa. Comprueba que se haya sincronizado.
+2. Como administrador, abre el reporte en **Reportes**, pulsa **Iniciar revisión** y luego **Aprobar reporte**.
+3. En el detalle aprobado, pulsa **Enviar a institución simulada**, elige **Gestión de Riesgos — DEMOSTRACIÓN** y confirma. GeoREport muestra el comprobante cuando recibe la confirmación de la entidad.
+4. Abre el [portal local de Gestión de Riesgos](http://localhost:8080/gestion-de-riesgos/) en el navegador, entra con la clave configurada y selecciona el reporte. Si la bandeja ya estaba abierta, pulsa **Actualizar**. El detalle muestra la fotografía, la descripción, las coordenadas, la fecha y el comprobante.
+
+Gestión de Riesgos también admite deslizamientos, árboles o ramas peligrosas, cables o postes dañados y obstáculos en vías o aceras. La aprobación habilita la derivación. El portal recibe el reporte cuando el administrador confirma el envío a esa entidad.
+
 ## Ejecutar la app desde Android Studio
 
 1. Selecciona la variante `debug`.

@@ -1,6 +1,7 @@
 'use strict';
-let token = '', generation = 0;
+let token = '', generation = 0, detailRequest = 0;
 const $ = id => document.getElementById(id);
+const expectedInstitution = $('access').dataset.institution;
 async function api(path) {
   const response = await fetch(path, {headers: {Authorization: `Bearer ${token}`}, cache: 'no-store'});
   const data = await response.json();
@@ -24,10 +25,11 @@ async function refresh() {
 }
 async function detail(id) {
   const current = generation;
+  const request = ++detailRequest;
   $('status').textContent = 'Cargando detalle…';
   try {
     const row = await api(`/reports/${encodeURIComponent(id)}`);
-    if (current !== generation) return;
+    if (current !== generation || request !== detailRequest) return;
     const panel = $('detail'); panel.replaceChildren();
     text(panel, 'h2', row.category);
     const image = document.createElement('img'); image.src = row.photo; image.alt = 'Evidencia del incidente recibido'; panel.append(image);
@@ -35,19 +37,34 @@ async function detail(id) {
     text(panel, 'p', `Ubicación del incidente: ${row.location.latitude}, ${row.location.longitude}`);
     text(panel, 'p', `Fecha del reporte: ${new Date(row.created_at).toLocaleString('es')}`);
     text(panel, 'p', `Comprobante: ${row.receipt_id} · Recibido: ${new Date(row.received_at).toLocaleString('es')}`);
+    panel.hidden = false;
     $('status').textContent = 'Detalle actualizado';
-  } catch(e) { if(current === generation) $('status').textContent = `${e.message}. Seleccione nuevamente el reporte para reintentar.`; }
+  } catch(e) { if(current === generation && request === detailRequest) $('status').textContent = `${e.message}. Seleccione nuevamente el reporte para reintentar.`; }
 }
 $('access').onsubmit = async event => {
-  event.preventDefault(); token = $('token').value; $('token').value = '';
+  event.preventDefault();
+  const submit = $('access').querySelector('button');
+  if (submit.disabled) return;
+  submit.disabled = true;
+  token = $('token').value;
+  $('token').value = '';
   try {
     const institutions = await api('/institutions');
     if (institutions.length !== 1) throw Error('Use la clave de una institución, no la de integración');
-    $('institution').replaceChildren();
-    for(const i of institutions) { const option = text($('institution'), 'option', i.name); option.value = i.id; }
+    const [institution] = institutions;
+    if (expectedInstitution && institution.id !== expectedInstitution) {
+      throw Error('Introduce la clave de Gestión de Riesgos.');
+    }
+    const selector = $('institution');
+    if (selector) {
+      selector.replaceChildren();
+      const option = text(selector, 'option', institution.name);
+      option.value = institution.id;
+    }
     $('access').hidden = true; $('workspace').hidden = false; await refresh();
   } catch(e) { token = ''; $('status').textContent = e.message; }
+  finally { submit.disabled = false; }
 };
 $('refresh').onclick = refresh;
-$('institution').onchange = refresh;
-$('logout').onclick = () => { generation++; token = ''; $('reports').replaceChildren(); $('detail').replaceChildren(); $('workspace').hidden = true; $('access').hidden = false; $('status').textContent = 'Sesión cerrada'; };
+$('institution')?.addEventListener('change', refresh);
+$('logout').onclick = () => { generation++; token = ''; $('reports').replaceChildren(); $('detail').replaceChildren(); $('detail').hidden = true; $('workspace').hidden = true; $('access').hidden = false; $('status').textContent = 'Sesión cerrada'; $('token').focus(); };

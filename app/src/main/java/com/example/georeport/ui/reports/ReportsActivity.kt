@@ -9,6 +9,7 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.inputmethod.EditorInfo
 import androidx.activity.OnBackPressedCallback
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.widget.doAfterTextChanged
@@ -61,6 +62,7 @@ class ReportsActivity : AppCompatActivity() {
     private lateinit var reportTabs: ChipGroup
     private var emptyMyReportsConfirmed = true
     private var visibleCount = 20
+    private var listScrollY = 0
     private data class ListPhoto(val report: IncidentReport, val image: ImageView, val edge: Int, var job: Job? = null)
     private val listPhotos = mutableListOf<ListPhoto>()
     private val visibleRect = android.graphics.Rect()
@@ -83,6 +85,8 @@ class ReportsActivity : AppCompatActivity() {
         selectedId = savedInstanceState?.getString("report") ?: intent.getStringExtra("report")
         stateFilter = savedInstanceState?.getString("state") ?: "Todos"
         categoryFilter = savedInstanceState?.getString("category") ?: "Todas"
+        listScrollY = savedInstanceState?.getInt("listScrollY") ?: 0
+        visibleCount = savedInstanceState?.getInt("visibleCount") ?: 20
         query = savedInstanceState?.getString("query") ?: ""
         newest = savedInstanceState?.getBoolean("newest", true) ?: true
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(geoDimen(R.dimen.geo_space_16), geoDimen(R.dimen.geo_space_16), geoDimen(R.dimen.geo_space_16), geoDimen(R.dimen.geo_space_16)); setBackgroundColor(ContextCompat.getColor(this@ReportsActivity, R.color.bg_light)) }
@@ -114,6 +118,8 @@ class ReportsActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean("deliveries", deliveries)
+        outState.putInt("listScrollY", if (admin && selectedId == null) reportScroll.scrollY else listScrollY)
+        outState.putInt("visibleCount", visibleCount)
         outState.putInt("quickFilter", quickFilter)
         outState.putInt("maxAgeDays", maxAgeDays)
         outState.putString("report", selectedId); outState.putString("state", stateFilter)
@@ -123,6 +129,9 @@ class ReportsActivity : AppCompatActivity() {
     private fun text(parent: LinearLayout, value: String, size: Float = 16f) = TextView(this).apply {
         text = value; applyGeoText(size); parent.addView(this)
     }
+    private fun heading(parent: LinearLayout, title: String, size: Float = 20f) =
+        text(parent, title, size).apply { ViewCompat.setAccessibilityHeading(this, true) }
+
     private fun button(parent: LinearLayout, title: String, action: () -> Unit) = MaterialButton(this).apply {
         text = title; applyGeoButton(); parent.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) }); setOnClickListener { if(!busy) action() }
     }
@@ -147,15 +156,16 @@ class ReportsActivity : AppCompatActivity() {
                 if (busy) return@setNavigationOnClickListener
                 if (selectedId == null) finish() else { selectedId = null; refresh() }
             }
-            menu.add("Actualizar / Reintentar").setIcon(R.drawable.ic_refresh)
+            val refreshLabel = if (admin) "Actualizar" else "Actualizar / Reintentar"
+            menu.add(refreshLabel).setIcon(R.drawable.ic_refresh)
                 .setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_IF_ROOM)
             menu.add("Incidencias cercanas")
             if (!admin) menu.add("Conectar servidor")
-            menu.add("Sincronizar reportes")
+            if (!admin) menu.add("Sincronizar reportes")
             menu.add("Cerrar sesión")
             setOnMenuItemClickListener { item ->
                 if (!busy) when (item.title.toString()) {
-                    "Actualizar / Reintentar" -> refresh()
+                    refreshLabel -> refresh()
                     "Incidencias cercanas" -> startActivity(android.content.Intent(this@ReportsActivity, com.example.georeport.ui.ar.NearbyActivity::class.java))
                     "Conectar servidor" -> if (!admin) serverCredentials()
                     "Sincronizar reportes" -> refresh()
@@ -168,17 +178,27 @@ class ReportsActivity : AppCompatActivity() {
             }
         }
         toolbarHost.removeAllViews()
-        toolbarHost.addView(brandRow())
+        toolbarHost.addView(brandRow().apply {
+            if (admin) importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        })
         toolbarHost.addView(toolbar, LinearLayout.LayoutParams(-1, -2))
         navigationHost.removeAllViews()
         navigationHost.addView(reportNavigation(admin, if (!admin || deliveries) 2 else 1) { tab ->
             if (!busy) when {
-                tab == 3 -> startActivity(android.content.Intent(this, com.example.georeport.ui.profile.ProfileActivity::class.java))
+                tab == 3 -> {
+                    if (admin && selectedId == null) listScrollY = reportScroll.scrollY
+                    startActivity(android.content.Intent(this, com.example.georeport.ui.profile.ProfileActivity::class.java).apply {
+                        if (admin) putExtra("adminDestination", if (deliveries) 2 else 1)
+                    })
+                }
                 !admin -> SessionNavigation.route(this)
                 else -> {
                     deliveries = tab == 2
                     selectedId = null
                     quickFilter = 0
+                    stateFilter = "Todos"
+                    listScrollY = 0
+                    visibleCount = 20
                     refresh()
                 }
             }
@@ -227,14 +247,17 @@ class ReportsActivity : AppCompatActivity() {
                     null
                 }
                 val syncMessage = syncError?.let {
-                    val nextStep = it.sessionFeedback() ?: "Pulsa Actualizar / Reintentar cuando tengas conexión."
+                    val nextStep = it.sessionFeedback() ?: if (admin) {
+                        "Pulsa Actualizar cuando tengas conexión."
+                    } else "Pulsa Actualizar / Reintentar cuando tengas conexión."
                     "Sincronización pendiente. $nextStep"
                 }
                 status.setInlineFeedback(syncMessage.orEmpty(), FeedbackTone.WARNING)
             } catch(e: CancellationException) { throw e }
             catch(e: Exception) {
                 status.setInlineFeedback(
-                    e.sessionFeedback() ?: "No se pudo cargar la información. Pulsa Actualizar / Reintentar.",
+                    e.sessionFeedback() ?: if (admin) "No se pudo cargar la información. Pulsa Actualizar."
+                        else "No se pudo cargar la información. Pulsa Actualizar / Reintentar.",
                     FeedbackTone.ERROR
                 )
             }
@@ -249,7 +272,11 @@ class ReportsActivity : AppCompatActivity() {
         val searchField = TextInputLayout(this, null, com.google.android.material.R.attr.textInputStyle).apply {
             endIconMode = TextInputLayout.END_ICON_CLEAR_TEXT
             isHintEnabled = false
-            helperText = "Busca por descripción, categoría o referencia"
+            helperText = when {
+                deliveries -> "Busca por código, entidad o comprobante"
+                admin -> "Busca por código, ubicación o descripción"
+                else -> "Busca por descripción, categoría o referencia"
+            }
             setHelperTextTextAppearance(R.style.TextAppearance_GeoReport_Secondary)
             setHelperTextColor(ColorStateList.valueOf(getColor(R.color.text_secondary)))
             setStartIconDrawable(R.drawable.ic_report_search)
@@ -260,7 +287,7 @@ class ReportsActivity : AppCompatActivity() {
             setSingleLine(true)
             imeOptions = EditorInfo.IME_ACTION_SEARCH
             inputType = InputType.TYPE_CLASS_TEXT
-            hint = "Buscar reportes"
+            hint = if (deliveries) "Buscar envíos" else "Buscar reportes"
             setTextAppearance(R.style.TextAppearance_GeoReport_Body)
             minimumHeight = geoDimen(R.dimen.geo_control_height)
             setPaddingRelative(paddingStart, dp(10), paddingEnd, dp(10))
@@ -290,20 +317,20 @@ class ReportsActivity : AppCompatActivity() {
         }
         body.addView(searchRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         val labels = when {
-            deliveries -> listOf("Todos", "Entregados", "Con error")
-            admin -> listOf("Pendientes", "Aprobados", "Descartados")
+            deliveries -> listOf("Todos", "Entregados", "Sin confirmar")
+            admin -> listOf("Pendientes", "Aprobados", "Descartados", "Todos")
             else -> listOf("Todos", "En curso", "Cerrados")
         }
         val chips = ChipGroup(this).apply {
             isSingleSelection = true
-            isSelectionRequired = true
+            isSelectionRequired = !admin || stateFilter == "Todos"
         }
         labels.forEachIndexed { index, label ->
             chips.addView(Chip(this).apply {
                 id = View.generateViewId()
                 text = label
                 isCheckable = true
-                isChecked = quickFilter == index
+                isChecked = quickFilter == index && (!admin || stateFilter == "Todos")
                 setEnsureMinTouchTargetSize(true)
                 isCheckedIconVisible = false
                 chipStrokeWidth = 0f
@@ -345,6 +372,12 @@ class ReportsActivity : AppCompatActivity() {
             searchJob = lifecycleScope.launch { delay(250); renderResults() }
         }
         renderResults()
+        if (admin && listScrollY > 0) {
+            val scrollY = listScrollY
+            results.doOnLayout {
+                if (selectedId == null) reportScroll.scrollTo(0, scrollY)
+            }
+        }
     }
 
     private fun adaptReportSearchRow(row: LinearLayout, field: View, filterButton: MaterialButton, width: Int) {
@@ -381,7 +414,9 @@ class ReportsActivity : AppCompatActivity() {
         categoryFilter = selection.category ?: "Todas"
         maxAgeDays = selection.ageDays
         newest = selection.newest
-        reportTabs.check(reportTabs.getChildAt(quickFilter).id)
+        reportTabs.isSelectionRequired = !admin || selection.state == null
+        if (reportTabs.isSelectionRequired) reportTabs.check(reportTabs.getChildAt(quickFilter).id)
+        else reportTabs.clearCheck()
         updateAppliedFilterChips(selection)
         searchJob?.cancel()
         visibleCount = 20
@@ -394,7 +429,7 @@ class ReportsActivity : AppCompatActivity() {
         appliedFilterChips.removeAllViews()
         appliedFilterChips.visibility = if (active == 0) View.GONE else View.VISIBLE
         selection.state?.let { state ->
-            addAppliedFilterChip("estado", state.reportFilterLabel()) {
+            addAppliedFilterChip("estado", if (admin) adminStateLabel(state) else state.reportFilterLabel()) {
                 applyReportFilters(selection.copy(state = null))
             }
         }
@@ -435,24 +470,39 @@ class ReportsActivity : AppCompatActivity() {
             this,
             currentReportFilters(),
             categories,
-            onResetApplied = if (admin) ::resetAdminFilters else null
+            stateDefaultLabel = if (admin) "Estado de la bandeja" else "Todos los estados",
+            stateLabel = { if (admin) adminStateLabel(it) else it.reportFilterLabel() },
+            availableStates = if (deliveries) ReportState.entries.filter(::deliveryState) else ReportState.entries
         ) { selection ->
             if (!admin && !matchesMyReportsTab(selection.state, quickFilter)) quickFilter = 0
             applyReportFilters(selection)
         }.show()
     }
 
-    private fun resetAdminFilters() {
-        quickFilter = 0
-        reportSearch.text?.clear()
-        applyReportFilters(ReportFilterSelection())
+    private fun adminStateLabel(state: ReportState) = when (state) {
+        ReportState.RECHAZADO -> "Descartado"
+        ReportState.CANALIZADO -> "Derivado"
+        else -> state.displayLabel()
+    }
+
+    private fun openReport(row: Tracking) {
+        if (admin) listScrollY = reportScroll.scrollY
+        selectedId = row.report.id
+        refresh()
     }
 
     private fun deliveryState(state: ReportState) =
         state in setOf(ReportState.APROBADO, ReportState.CANALIZADO, ReportState.RESUELTO)
 
-    private fun deliveryFailed(row: Tracking) = row.state == ReportState.APROBADO &&
-        deliveryAttempts[row.report.id]?.lastOrNull()?.contains(" · ERROR ") == true
+    private fun deliveryFailed(row: Tracking) =
+        row.state == ReportState.APROBADO && deliveryAttempts[row.report.id].orEmpty().isNotEmpty()
+
+    private fun deliveryLabel(row: Tracking, attempts: List<String>) = when {
+        row.state == ReportState.RESUELTO -> "Resuelto"
+        row.receipt != null || row.state == ReportState.CANALIZADO -> "Recibido por la entidad"
+        attempts.isNotEmpty() -> "Recepción sin confirmar"
+        else -> "Pendiente de envío"
+    }
 
     private fun matchesMyReportsTab(state: ReportState?, tab: Int): Boolean {
         if (state == null) return true
@@ -475,6 +525,7 @@ class ReportsActivity : AppCompatActivity() {
             admin -> when (quickFilter) {
                 1 -> deliveryState(row.state)
                 2 -> row.state == ReportState.RECHAZADO
+                3 -> true
                 else -> pending
             }
             else -> matchesMyReportsTab(row.state, quickFilter)
@@ -500,7 +551,11 @@ class ReportsActivity : AppCompatActivity() {
         }
         val page = filtered.take(visibleCount)
         resultCount.text = when {
-            admin -> "${filtered.size} de ${cachedRows.size} reportes"
+            admin -> {
+                val item = if (deliveries) "envíos" else "reportes"
+                if (page.size < filtered.size) "Mostrando ${page.size} de ${filtered.size} $item"
+                else "${filtered.size} de ${cachedRows.size} $item"
+            }
             page.size < filtered.size -> "Mostrando ${page.size} de ${filtered.size} reportes encontrados"
             filtered.size == 1 -> "1 reporte encontrado"
             else -> "${filtered.size} reportes encontrados"
@@ -509,13 +564,10 @@ class ReportsActivity : AppCompatActivity() {
             when {
                 !admin && cachedRows.isEmpty() && !emptyMyReportsConfirmed ->
                     text(results, "No hay reportes disponibles", 20f)
+                admin -> showAdminEmpty()
                 cachedRows.isEmpty() -> {
                     text(results, "Aún no hay reportes", 20f)
                     text(results, "Los reportes enviados aparecerán aquí para consultar su seguimiento.")
-                }
-                admin -> {
-                    text(results, "Sin coincidencias", 20f)
-                    text(results, "Prueba otra búsqueda o limpia los filtros para ver todos los reportes.")
                 }
                 else -> showMyReportsNoMatches()
             }
@@ -543,9 +595,7 @@ class ReportsActivity : AppCompatActivity() {
             if(columns == 2 && index == minOf(visibleCount, filtered.size)-1 && index % 2 == 0) {
                 cardRow.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
             }
-            card.isClickable = true
-            card.isFocusable = true
-            card.setOnClickListener { selectedId = row.report.id; refresh() }
+            if (!admin) card.setOnClickListener { openReport(row) }
             val summary = LinearLayout(this).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
             details.addView(summary, LinearLayout.LayoutParams(-1, -2))
             if (row.report.photoPath != null || row.report.hasRemotePhoto) {
@@ -560,18 +610,32 @@ class ReportsActivity : AppCompatActivity() {
                 setPadding(0, 0, 0, dp(4))
             }
             val label = when {
-                deliveryFailed(row) && deliveries -> "Error de envío"
-                deliveries && row.receipt != null -> "Entregado"
+                deliveries -> deliveryLabel(row, deliveryAttempts[row.report.id].orEmpty())
+                admin -> adminStateLabel(row.state)
                 else -> row.state.displayLabel()
             }
             statusPill(metadata, row, label)
-            text(metadata, if (deliveries) row.institution ?: "Pendiente de asignación" else row.report.category, 14f)
-                .setPadding(0, dp(4), 0, 0)
-            text(metadata, if (deliveries) row.receipt ?: date(row.report.createdAt) else row.report.location, 14f)
-                .setPadding(0, dp(2), 0, dp(2))
-            if (admin) button(details, if (deliveries) "Ver envío" else "Revisar") {
-                selectedId = row.report.id
-                refresh()
+            val summaryText = when {
+                !deliveries -> row.report.category
+                row.institution != null -> row.institution
+                deliveryFailed(row) -> "Entidad del primer intento"
+                else -> "Pendiente de asignación"
+            }
+            text(metadata, summaryText, 14f).setPadding(0, dp(4), 0, 0)
+            val detailText = when {
+                !deliveries -> row.report.location
+                row.receipt != null -> "Comprobante: ${row.receipt}"
+                else -> date(row.report.createdAt)
+            }
+            text(metadata, detailText, 14f).setPadding(0, dp(2), 0, dp(2))
+            if (admin && !deliveries) text(metadata, date(row.report.createdAt), 14f)
+                .setTextColor(getColor(R.color.text_secondary))
+            if (admin) {
+                val action = if (deliveries) "Ver envío" else "Revisar"
+                button(details, action) { openReport(row) }.apply {
+                    applyGeoSecondaryButton()
+                    contentDescription = "$action GR-${row.report.ticket}"
+                }
             }
         }
         renderedCount = page.size
@@ -582,6 +646,29 @@ class ReportsActivity : AppCompatActivity() {
                 renderResults(append = true)
             }.apply { applyGeoSecondaryButton() }
         }
+    }
+
+    private fun showAdminEmpty() {
+        val hasFilters = query.isNotBlank() || currentReportFilters().activeCount > 0
+        val pending = !deliveries && quickFilter == 0 && !hasFilters
+        results.addView(designPanel {
+            heading(this, when {
+                hasFilters -> "Sin coincidencias"
+                cachedRows.isEmpty() && !emptyMyReportsConfirmed -> "No se pudo verificar la bandeja"
+                pending -> "No hay reportes pendientes"
+                deliveries -> "No hay envíos en esta vista"
+                else -> "No hay reportes en esta vista"
+            })
+            if (hasFilters) {
+                text(this, "Cambia la búsqueda o revisa los filtros aplicados.")
+                button(this, "Editar filtros") { showReportFilters() }.applyGeoSecondaryButton()
+            } else if (quickFilter != (if (deliveries) 0 else 3) && cachedRows.isNotEmpty()) {
+                button(this, if (deliveries) "Ver todos los envíos" else "Ver todos los reportes") {
+                    quickFilter = if (deliveries) 0 else 3
+                    applyReportFilters(ReportFilterSelection(newest = newest))
+                }.applyGeoSecondaryButton()
+            }
+        })
     }
 
     private fun showMyReportsNoMatches() {
@@ -601,11 +688,12 @@ class ReportsActivity : AppCompatActivity() {
         }
         action.applyGeoSecondaryButton()
     }
-    private fun statusPill(parent: LinearLayout, row: Tracking, label: String = row.state.displayLabel()) {
+    private fun statusPill(parent: LinearLayout, row: Tracking, label: String) {
         val colors = when {
-            row.state == ReportState.RECHAZADO || (deliveries && deliveryFailed(row)) ->
+            row.state == ReportState.RECHAZADO || label == "Recepción sin confirmar" ->
                 R.color.status_red to R.color.accent_red
-            deliveries && row.receipt != null -> R.color.success_light to R.color.success_green
+            label == "Pendiente de envío" -> R.color.mock_warning to R.color.status_on_warning
+            label == "Recibido por la entidad" -> R.color.success_light to R.color.success_green
             row.state == ReportState.CANALIZADO -> R.color.status_blue to R.color.status_on_blue
             row.state == ReportState.APROBADO || row.state == ReportState.RESUELTO ->
                 R.color.success_light to R.color.success_green
@@ -618,29 +706,67 @@ class ReportsActivity : AppCompatActivity() {
     private suspend fun renderDetail(row: Tracking, events: List<ReportEvent>, attempts: List<String>) {
         val report = row.report
         body.addView(designPanel {
-            addView(designText("GR-${report.ticket}", 26f))
-            statusPill(this, row)
+            heading(this, "GR-${report.ticket}", 26f)
+            val label = when {
+                deliveries -> deliveryLabel(row, attempts)
+                admin -> adminStateLabel(row.state)
+                else -> row.state.displayLabel()
+            }
+            statusPill(this, row, label)
             addView(designText(report.category, 14f))
             addView(designText(date(report.createdAt), 14f))
-            photo(report, 220, this)
+            if (!deliveries) photo(report, 220, this)
         })
-        body.addView(designPanel {
-            addView(designText("Ubicación", 17f))
-            addView(designText(report.location))
-            addView(designText("Coordenadas: ${report.latitude ?: "sin GPS"}, ${report.longitude ?: "sin GPS"}", 14f))
-            addView(designText(if (report.locationConfirmed) "Ubicación confirmada por el ciudadano" else "Ubicación aproximada", 14f))
+        fun addEvidence() {
+            if (deliveries) body.addView(designPanel {
+                heading(this, "Evidencia fotográfica", 17f)
+                photo(report, 220, this)
+            })
+            body.addView(designPanel {
+                heading(this, "Ubicación", 17f)
+                addView(designText(report.location))
+                val coordinates = if (report.latitude != null && report.longitude != null) {
+                    "Coordenadas: ${report.latitude}, ${report.longitude}"
+                } else "Coordenadas no disponibles"
+                addView(designText(coordinates, 14f))
+                val precision = if (report.locationConfirmed) "Ubicación confirmada por el ciudadano" else "Ubicación aproximada"
+                addView(designText(precision, 14f))
+            })
+            body.addView(designPanel {
+                heading(this, "Descripción", 17f)
+                if (report.description.isNotBlank()) addView(designText(report.description))
+                else if (admin) addView(designText("El reporte no incluye una descripción.", 14f))
+                if (!admin) addView(designText("Referencia: ${report.id}", 14f))
+            })
+        }
+        if (!deliveries) addEvidence()
+        if (admin && !deliveries) renderAdminActions(row, attempts)
+        if (!admin || deliveries || row.institution != null) body.addView(designPanel {
+            heading(this, "Entidad", 17f)
+            val name = row.institution ?: if (attempts.isNotEmpty()) {
+                "Se usará la entidad del primer intento."
+            } else "Pendiente de asignación"
+            addView(designText(name, 14f))
         })
-        body.addView(designPanel {
-            addView(designText("Descripción", 17f))
-            if (report.description.isNotBlank()) addView(designText(report.description))
-            addView(designText("Referencia: ${report.id}", 14f))
+        if (row.receipt != null) body.addView(designPanel(R.color.success_light) {
+            heading(this, "Recibido por la entidad", 17f)
+            addView(designText("Comprobante: ${row.receipt}", 14f))
+            row.receivedAt?.let { addView(designText("Recepción: $it", 14f)) }
+            if (admin && row.state != ReportState.RESUELTO) {
+                addView(designText("La recepción confirma la entrega. Registra la resolución cuando la incidencia se haya solucionado.", 14f))
+            }
         })
-        if(admin) {
+        if (deliveries) {
+            renderAdminActions(row, attempts)
+            addEvidence()
+        }
+        if (admin) {
             val visibility = withContext(Dispatchers.IO) { service.visibility(report.id) }
             body.addView(designPanel {
-                text(this, "Gestionar incidencia", 22f)
+                heading(this, "Datos del reporte", 17f)
                 text(this, "Remitente: ${report.userEmail}", 14f)
-                text(this, "Visibilidad en realidad aumentada", 20f)
+                text(this, "Referencia: ${report.id}", 14f)
+                heading(this, "Visibilidad en realidad aumentada", 17f)
                 text(this, if (visibility.enabled) "Visible para otras cuentas de esta instalación" else "No compartido", 14f)
                 if (row.state in listOf(ReportState.APROBADO, ReportState.CANALIZADO)) {
                     button(this, if (visibility.enabled) "Editar resumen público" else "Autorizar publicación en RA") {
@@ -653,59 +779,45 @@ class ReportsActivity : AppCompatActivity() {
                 }
             })
         }
-        body.addView(designPanel {
-            addView(designText("Entidad", 17f))
-            addView(designText(row.institution ?: "Pendiente de asignación", 14f))
-        })
-        if (row.receipt != null) body.addView(designPanel(R.color.success_light) {
-            addView(designText("Recibido por la entidad", 17f))
-            addView(designText("Comprobante: ${row.receipt}\nRecepción: ${row.receivedAt}", 14f))
-        })
-        if(admin) when(row.state) {
-            ReportState.ENVIADO -> button(body, "Iniciar revisión") { update(report.id, ReportState.EN_VALIDACION) }
-            ReportState.EN_VALIDACION -> {
-                button(body, "Comparar reportes") { compareReports(row) }.applyGeoSecondaryButton()
-                val actions = LinearLayout(this)
-                body.addView(actions, LinearLayout.LayoutParams(-1, -2))
-                button(actions, "Aprobar") { update(report.id, ReportState.APROBADO) }.layoutParams =
-                    LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(8) }
-                button(actions, "Descartar") { reject(row) }.apply {
-                    layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-                    applyGeoSecondaryButton()
-                    setTextColor(ContextCompat.getColor(this@ReportsActivity, R.color.accent_red))
-                }
-            }
-            ReportState.APROBADO -> button(body, "Enviar a institución simulada") { sendToInstitution(row) }
-            ReportState.CANALIZADO -> button(body, "Marcar como resuelto") { update(report.id, ReportState.RESUELTO) }
-            else -> Unit
-        }
-        if(admin) {
-            text(body, "Notificación por correo", 20f)
+        if (admin) {
+            heading(body, "Notificación por correo")
             val notification = text(body, "").apply { setInlineFeedback("Consulta el estado de la notificación.") }
-            button(body, "Consultar decisión y correo") {
+            lateinit var retryEmail: MaterialButton
+            fun showEmailStatus(result: org.json.JSONObject) {
+                notification.showNotificationStatus(result)
+                retryEmail.visibility = if (result.optString("notification") == "fallida") View.VISIBLE else View.GONE
+            }
+            button(body, "Actualizar estado del correo") {
                 var value: org.json.JSONObject? = null
-                perform({ value = service.notification(report.id) }) {
-                    notification.showNotificationStatus(value!!)
-                    // Recupera también decisiones que se guardaron antes de una desconexión.
-                    if(row.state == ReportState.EN_VALIDACION && value!!.has("id")) refresh()
+                perform({ value = service.notification(report.id) }, feedback = notification) {
+                    val result = checkNotNull(value)
+                    showEmailStatus(result)
+                    if (row.state == ReportState.EN_VALIDACION && result.has("id")) refresh()
                 }
             }.applyGeoSecondaryButton()
-            button(body, "Reintentar correo fallido") {
+            retryEmail = button(body, "Reintentar correo") {
                 var value: org.json.JSONObject? = null
-                perform({ value = service.retryNotification(report.id) }) { notification.showNotificationStatus(value!!) }
-            }.applyGeoSecondaryButton()
+                perform({ value = service.retryNotification(report.id) }, feedback = notification) {
+                    showEmailStatus(checkNotNull(value))
+                }
+            }.apply {
+                applyGeoSecondaryButton()
+                visibility = View.GONE
+            }
             if(ModerationClient.connected(UserStore(this).getSessionEmail().orEmpty())) {
                 val remote = withContext(Dispatchers.IO) { runCatching { service.notification(report.id) } }
-                remote.onSuccess { notification.showNotificationStatus(it) }.onFailure {
+                remote.onSuccess { showEmailStatus(it) }.onFailure {
                     if (it is CancellationException) throw it
                     notification.setInlineFeedback("No se pudo consultar el estado del correo.", FeedbackTone.ERROR)
                 }
             }
         }
-        text(body, "Seguimiento", 20f)
+        heading(body, "Seguimiento")
         events.forEach { event ->
             body.addView(designPanel {
-                val state = ReportState.entries.firstOrNull { it.name == event.to }?.displayLabel() ?: event.to
+                val state = ReportState.entries.firstOrNull { it.name == event.to }?.let {
+                    if (admin) adminStateLabel(it) else it.displayLabel()
+                } ?: event.to
                 addView(designText(state, 17f).apply {
                     setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_check_circle, 0, 0, 0)
                     compoundDrawableTintList = android.content.res.ColorStateList.valueOf(getColor(R.color.primary_dark))
@@ -716,7 +828,7 @@ class ReportsActivity : AppCompatActivity() {
             })
         }
         if (attempts.isNotEmpty()) {
-            text(body, "Historial de envíos", 20f)
+            heading(body, "Historial de envíos")
             attempts.forEach { attempt ->
                 val parts = attempt.split(" · ", limit = 3)
                 val outcome = parts.getOrNull(2).orEmpty()
@@ -731,6 +843,47 @@ class ReportsActivity : AppCompatActivity() {
             }
         }
     }
+    private fun renderAdminActions(row: Tracking, attempts: List<String>) {
+        val report = row.report
+        val code = "GR-${report.ticket}"
+        when (row.state) {
+            ReportState.ENVIADO -> button(body, "Iniciar revisión") { update(report.id, ReportState.EN_VALIDACION) }
+            ReportState.EN_VALIDACION -> body.addView(designPanel {
+                heading(this, "Decisión de revisión")
+                button(this, "Comparar posibles duplicados") { compareReports(row) }.applyGeoSecondaryButton()
+                button(this, "Aprobar reporte") {
+                    geoAlertDialog(FeedbackTone.INFO)
+                        .setTitle("¿Aprobar $code?")
+                        .setMessage("El reporte quedará listo para derivarlo a una entidad y se solicitará un correo de notificación al remitente.")
+                        .setNegativeButton("Cancelar", null)
+                        .setPositiveButton("Aprobar") { _, _ -> update(report.id, ReportState.APROBADO) }
+                        .show()
+                }
+                button(this, "Descartar reporte") { reject(row) }.apply {
+                    applyGeoSecondaryButton()
+                    setTextColor(getColor(R.color.accent_red))
+                }
+            })
+            ReportState.APROBADO -> {
+                val retry = attempts.isNotEmpty()
+                if (retry) text(body, "").setInlineFeedback(
+                    "Recepción sin confirmar. Puedes reintentar con la entidad del primer envío.",
+                    FeedbackTone.WARNING
+                )
+                button(body, if (retry) "Reintentar envío" else "Enviar a institución simulada") { sendToInstitution(row) }
+            }
+            ReportState.CANALIZADO -> button(body, "Marcar como resuelto") {
+                geoAlertDialog(FeedbackTone.INFO)
+                    .setTitle("¿Marcar $code como resuelto?")
+                    .setMessage("Confirma que la incidencia reportada ya se solucionó.")
+                    .setNegativeButton("Cancelar", null)
+                    .setPositiveButton("Marcar como resuelto") { _, _ -> update(report.id, ReportState.RESUELTO) }
+                    .show()
+            }
+            else -> Unit
+        }
+    }
+
     /** Explica la aceptación del proveedor sin presentarla como entrega al destinatario. */
     private fun TextView.showNotificationStatus(value: org.json.JSONObject) {
         when (value.optString("notification")) {
@@ -820,29 +973,56 @@ class ReportsActivity : AppCompatActivity() {
         photoJobs.removeAll { it.isCompleted }
         photoJobs += lifecycleScope.launch {
             val bitmap = loadPhoto(report, 1280)
-            if (bitmap == null) image.visibility = View.GONE else image.setImageBitmap(bitmap)
+            if (bitmap == null) {
+                image.visibility = View.GONE
+                if (admin) text(parent, "Fotografía no disponible", 14f)
+            } else {
+                image.setImageBitmap(bitmap)
+                if (admin) {
+                    val code = "GR-${report.ticket}"
+                    val action = button(parent, "Ampliar fotografía") {
+                        val preview = ImageView(this@ReportsActivity).apply {
+                            setImageBitmap(bitmap)
+                            contentDescription = "Fotografía de $code"
+                            adjustViewBounds = true
+                            scaleType = ImageView.ScaleType.FIT_CENTER
+                            maxHeight = resources.displayMetrics.heightPixels * 3 / 5
+                        }
+                        geoAlertDialog().setTitle("Fotografía de $code")
+                            .setView(preview).setPositiveButton("Cerrar", null).show()
+                    }.apply {
+                        applyGeoSecondaryButton()
+                        contentDescription = "Ampliar fotografía de $code"
+                    }
+                    parent.removeView(action)
+                    parent.addView(action, parent.indexOfChild(image) + 1)
+                }
+            }
         }
     }
 
     private fun perform(
         action: () -> Unit,
         credentials: Boolean = false,
+        feedback: TextView = status,
+        onError: () -> Unit = {},
         done: () -> Unit = { refresh(); content.showFeedback("Cambios guardados", FeedbackTone.SUCCESS, navigationHost) }
     ) {
         if(busy) return
         busy = true
-        status.setInlineFeedback("Procesando…")
+        feedback.setInlineFeedback("Procesando…")
         lifecycleScope.launch {
             try {
                 withContext(Dispatchers.IO) { action() }
                 busy = false
-                status.setInlineFeedback("")
+                feedback.setInlineFeedback("")
                 done()
             }
             catch(e: CancellationException) { throw e }
             catch(e: Exception) {
                 busy = false
-                status.setInlineFeedback(reportActionFeedback(e, credentials), FeedbackTone.ERROR)
+                feedback.setInlineFeedback(reportActionFeedback(e, credentials), FeedbackTone.ERROR)
+                onError()
             }
             finally { busy = false }
         }
@@ -881,7 +1061,7 @@ class ReportsActivity : AppCompatActivity() {
                 message.startsWith("Transición no permitida:") ->
                     "Esta acción no está disponible para el estado actual. Actualiza el reporte."
                 message.startsWith("API de demostración: HTTP ") ->
-                    "No se pudo completar la solicitud. Revisa la conexión, la credencial y los datos del reporte."
+                    "No se pudo completar el envío. Revisa la conexión y los datos del reporte."
                 else -> error.connectionFeedback("No se pudo completar la acción. Inténtalo de nuevo.")
             }
         }
@@ -901,13 +1081,27 @@ class ReportsActivity : AppCompatActivity() {
             candidates = service.list().filter {
                 it.report.id != current.report.id && it.report.category == current.report.category &&
                     it.state != ReportState.RECHAZADO
-            }.sortedByDescending { it.report.createdAt }
+            }.sortedWith(compareBy(
+                { distanceBetween(current.report, it.report) ?: Float.MAX_VALUE },
+                { kotlin.math.abs(current.report.createdAt - it.report.createdAt) }
+            ))
         }) {
             if (candidates.isEmpty()) {
                 content.showFeedback("No hay otros reportes de esta categoría para comparar", FeedbackTone.INFO, navigationHost)
                 return@perform
             }
-            val labels = candidates.map { "GR-${it.report.ticket} · ${it.report.location}" }.toTypedArray()
+            val labels = candidates.map { candidate ->
+                val report = candidate.report
+                val distance = distanceBetween(current.report, report)
+                val minutes = kotlin.math.abs(current.report.createdAt - report.createdAt) / 60_000
+                val timeDifference = when {
+                    minutes < 1 -> "Menos de 1 min de diferencia"
+                    minutes < 60 -> "$minutes min de diferencia"
+                    minutes < 1_440 -> "${minutes / 60} h de diferencia"
+                    else -> "${minutes / 1_440} d de diferencia"
+                }
+                listOf("GR-${report.ticket} · ${report.location}", distanceLabel(distance), timeDifference).joinToString("\n")
+            }.toTypedArray()
             MaterialAlertDialogBuilder(this).setTitle("Seleccionar reporte para comparar")
                 .setItems(labels) { _, index -> showComparison(current, candidates[index]) }
                 .setNegativeButton("Cancelar", null).show()
@@ -920,41 +1114,65 @@ class ReportsActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(16), dp(16), dp(16))
         }
-        text(form, "Posible duplicado", 26f)
-        text(form, "").setInlineFeedback("Revisa antes de decidir", FeedbackTone.WARNING)
-        listOf("Reporte en revisión" to current, "Reporte existente" to candidate).forEach { (label, row) ->
-            form.addView(designPanel {
-                addView(designText(label, 14f))
+        ViewCompat.setAccessibilityPaneTitle(form, "Comparar reportes")
+        heading(form, "Posible duplicado", 26f)
+        val distance = distanceBetween(current.report, candidate.report)
+        text(form, "").setInlineFeedback(
+            "${distanceLabel(distance)}. Compara la ubicación, la fecha y la evidencia antes de decidir.",
+            FeedbackTone.INFO
+        )
+        val sideBySide = (usableWindow?.widthDp ?: 0) >= 600 && resources.configuration.fontScale < 1.3f
+        val comparison = LinearLayout(this).apply {
+            orientation = if (sideBySide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        }
+        form.addView(comparison, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        listOf("Reporte en revisión" to current, "Reporte existente" to candidate).forEachIndexed { index, (label, row) ->
+            val panel = designPanel {
+                heading(this, label, 17f)
                 addView(designText("GR-${row.report.ticket}", 20f))
-                photo(row.report, 112, this)
                 addView(designText(row.report.location, 14f))
                 addView(designText(date(row.report.createdAt), 14f))
-            })
+                photo(row.report, 112, this)
+            }
+            if (sideBySide) {
+                panel.layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply {
+                    if (index == 0) marginEnd = dp(12)
+                }
+            }
+            comparison.addView(panel)
         }
-        val first = current.report
-        val second = candidate.report
-        if (first.latitude != null && first.longitude != null && second.latitude != null && second.longitude != null &&
-            GeoProjection.validCoordinates(first.latitude, first.longitude) &&
-            GeoProjection.validCoordinates(second.latitude, second.longitude)) {
-            val distance = FloatArray(1)
-            android.location.Location.distanceBetween(first.latitude, first.longitude, second.latitude, second.longitude, distance)
-            form.addView(designPanel(R.color.primary_light) {
-                addView(designText("Distancia entre reportes: %.0f m".format(distance[0]), 14f))
-            })
-        }
-        button(form, "Mantener reporte") { dialog.dismiss() }
-        button(form, "Revisar descarte") { dialog.dismiss(); reject(current) }.applyGeoSecondaryButton()
+        button(form, "Volver a la revisión") { dialog.dismiss() }
+        button(form, "Revisar descarte") {
+            dialog.dismiss()
+            reject(current, "GR-${candidate.report.ticket}")
+        }.applyGeoSecondaryButton()
         dialog.setContentView(ScrollView(this).apply { addView(form) })
         dialog.show()
     }
 
-    private fun reject(row: Tracking) {
+    private fun distanceBetween(first: IncidentReport, second: IncidentReport): Float? {
+        val firstLat = first.latitude ?: return null
+        val firstLon = first.longitude ?: return null
+        val secondLat = second.latitude ?: return null
+        val secondLon = second.longitude ?: return null
+        if (!GeoProjection.validCoordinates(firstLat, firstLon) ||
+            !GeoProjection.validCoordinates(secondLat, secondLon)) return null
+        val distance = FloatArray(1)
+        android.location.Location.distanceBetween(firstLat, firstLon, secondLat, secondLon, distance)
+        return distance[0]
+    }
+
+    private fun distanceLabel(distance: Float?) =
+        if (distance == null) "Distancia no disponible" else "Distancia aproximada: %.0f m".format(distance)
+
+    private fun reject(row: Tracking, duplicateCode: String? = null) {
         val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(16), dp(16), dp(16))
         }
-        text(form, "Descartar reporte", 26f)
+        ViewCompat.setAccessibilityPaneTitle(form, "Descartar reporte")
+        heading(form, "Descartar reporte", 26f)
         form.addView(designPanel {
             addView(designText("GR-${row.report.ticket}", 20f))
             addView(designText(row.report.location, 14f))
@@ -968,16 +1186,37 @@ class ReportsActivity : AppCompatActivity() {
         val field = dialogField(input)
         form.addView(field)
         text(form, "").setInlineFeedback("El reporte se conservará en el historial como descartado.")
-        button(form, "Confirmar descarte") {
-            if (input.text.isNullOrBlank()) {
+        duplicateCode?.let { text(form, "Reporte comparado: $it", 14f) }
+        val feedback = text(form, "").apply { setInlineFeedback("") }
+        lateinit var confirm: MaterialButton
+        lateinit var cancel: MaterialButton
+        fun setSaving(saving: Boolean) {
+            input.isEnabled = !saving
+            confirm.isEnabled = !saving
+            cancel.isEnabled = !saving
+            dialog.setCancelable(!saving)
+            dialog.setCanceledOnTouchOutside(!saving)
+        }
+        confirm = button(form, "Confirmar descarte") {
+            val reason = input.text?.toString()?.trim().orEmpty()
+            if (reason.isBlank()) {
                 field.error = "Indica el motivo"
                 input.requestFocus()
             } else {
-                update(row.report.id, ReportState.RECHAZADO, input.text.toString())
-                dialog.dismiss()
+                val note = if (duplicateCode == null) reason else "$reason. Reporte comparado: $duplicateCode"
+                setSaving(true)
+                perform(
+                    { service.transition(row.report.id, ReportState.RECHAZADO, note) },
+                    feedback = feedback,
+                    onError = { setSaving(false) }
+                ) {
+                    dialog.dismiss()
+                    refresh()
+                    content.showFeedback("Reporte descartado", FeedbackTone.SUCCESS, navigationHost)
+                }
             }
-        }.applyGeoDestructiveButton()
-        button(form, "Cancelar") { dialog.dismiss() }.applyGeoSecondaryButton()
+        }.apply { applyGeoDestructiveButton() }
+        cancel = button(form, "Cancelar") { dialog.dismiss() }.apply { applyGeoSecondaryButton() }
         dialog.setContentView(ScrollView(this).apply { addView(form) })
         dialog.show()
     }
@@ -985,26 +1224,47 @@ class ReportsActivity : AppCompatActivity() {
     private fun sendToInstitution(row: Tracking) {
         var client: InstitutionClient? = null
         var institutions = emptyList<Institution>()
+        var originalId: String? = null
         perform({
+            originalId = service.attempts(row.report.id).firstOrNull()
+                ?.split(" · ", limit = 3)?.getOrNull(1)
             val authenticated = service.institutionClient(this)
             client = authenticated
-            institutions = service.institutions(authenticated).filter { row.report.category in it.categories }
-        }) {
-            if (institutions.isEmpty()) {
-                status.setInlineFeedback("No hay instituciones disponibles para esta categoría.", FeedbackTone.WARNING)
-                return@perform
+            institutions = service.institutions(authenticated).filter {
+                row.report.category in it.categories && (originalId == null || it.id == originalId)
             }
-            MaterialAlertDialogBuilder(this).setTitle("Instituciones de DEMOSTRACIÓN")
-                .setItems(institutions.map { it.name }.toTypedArray()) { _, which ->
-                    val institution = institutions[which]
-                    geoAlertDialog(FeedbackTone.INFO).setTitle("Confirmar envío")
-                        .setMessage("Se compartirá descripción, coordenadas y una copia de la fotografía con ${institution.name}. No se enviarán nombre ni contacto.")
-                        .setNegativeButton("Cancelar", null)
-                        .setPositiveButton("Enviar") { _, _ ->
-                            perform({ service.send(row.report.id, institution, checkNotNull(client)) })
-                        }.show()
-                }.setNegativeButton("Cancelar", null).show()
+        }) {
+            val retry = originalId != null
+            fun confirm(institution: Institution) {
+                val action = if (retry) "Reintentar envío" else "Enviar"
+                geoAlertDialog(FeedbackTone.INFO)
+                    .setTitle("$action a ${institution.name}")
+                    .setMessage("Se compartirá la descripción, las coordenadas y una copia de la fotografía del reporte GR-${row.report.ticket}. No se enviarán nombre ni contacto.")
+                    .setNegativeButton("Cancelar", null)
+                    .setPositiveButton(action) { _, _ ->
+                        perform({ service.send(row.report.id, institution, checkNotNull(client)) }, onError = {
+                            val message = status.text
+                            refresh()
+                            content.showFeedback(message, FeedbackTone.ERROR, navigationHost)
+                        }) {
+                            refresh()
+                            content.showFeedback("Recepción confirmada por ${institution.name}", FeedbackTone.SUCCESS, navigationHost)
+                        }
+                    }.show()
+            }
+            when {
+                institutions.isEmpty() -> content.showFeedback(
+                    if (retry) "La entidad del primer envío no está disponible."
+                    else "No hay instituciones disponibles para esta categoría.",
+                    FeedbackTone.WARNING, navigationHost
+                )
+                retry -> confirm(institutions.first())
+                else -> MaterialAlertDialogBuilder(this).setTitle("Seleccionar institución simulada")
+                    .setItems(institutions.map { it.name }.toTypedArray()) { _, index -> confirm(institutions[index]) }
+                    .setNegativeButton("Cancelar", null).show()
+            }
         }
     }
+
     private fun date(value: Long) = DateFormat.getDateTimeInstance().format(Date(value))
 }

@@ -47,7 +47,9 @@ internal class ReportFiltersSheet(
     context: Context,
     initial: ReportFilterSelection,
     categories: List<String>,
-    onResetApplied: (() -> Unit)? = null,
+    stateDefaultLabel: String = "Todos los estados",
+    stateLabel: (ReportState) -> String = { it.reportFilterLabel() },
+    availableStates: List<ReportState> = ReportState.entries,
     onApply: (ReportFilterSelection) -> Unit
 ) : BottomSheetDialog(context, R.style.ThemeOverlay_GeoReport_ReportFilters) {
     private var draft = initial
@@ -63,8 +65,8 @@ internal class ReportFiltersSheet(
         ViewCompat.setAccessibilityPaneTitle(form, "Filtrar reportes")
         addHeader(form)
 
-        val states = listOf(FilterOption<ReportState?>(null, "Todos los estados")) +
-            ReportState.entries.map { state -> FilterOption(state, state.reportFilterLabel(), stateDescription(state)) }
+        val states = listOf(FilterOption<ReportState?>(null, stateDefaultLabel)) +
+            availableStates.map { state -> FilterOption(state, stateLabel(state), stateDescription(state)) }
         val categoryOptions = listOf(FilterOption<String?>(null, "Todas las categorías")) +
             categories.map { category -> FilterOption(category, category) }
         val dates = listOf(0, 7, 30).map { days -> FilterOption(days, reportDateFilterLabel(days)) }
@@ -96,16 +98,11 @@ internal class ReportFiltersSheet(
             rippleColor = ColorStateList.valueOf(context.getColor(R.color.primary_light))
             setTextColor(green)
             setOnClickListener {
-                if (onResetApplied != null) {
-                    dismiss()
-                    onResetApplied()
-                } else {
-                    draft = ReportFilterSelection()
-                    stateField.text = states.first().label
-                    categoryField.text = categoryOptions.first().label
-                    dateField.text = dates.first().label
-                    orderField.text = orders.first().label
-                }
+                draft = ReportFilterSelection()
+                stateField.text = states.first().label
+                categoryField.text = categoryOptions.first().label
+                dateField.text = dates.first().label
+                orderField.text = orders.first().label
             }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(4) })
 

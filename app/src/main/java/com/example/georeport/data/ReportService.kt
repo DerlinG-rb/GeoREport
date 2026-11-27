@@ -5,6 +5,7 @@ import android.content.ContentValues
 import com.example.georeport.domain.*
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.TimeUnit
 
 data class Tracking(val report: IncidentReport, val state: ReportState, val institution: String?, val receipt: String?, val receivedAt: String?)
 enum class ReportSaveResult { FAILED, LOCAL_ONLY, SYNCED }
@@ -22,6 +23,11 @@ class ReportService internal constructor(
     fun list(): List<Tracking> {
         val (email, role) = identity()
         return store.getAll().filter { ReportPolicy.canRead(role, email, it.userEmail) }.map { tracking(it) }
+    }
+
+    internal fun monthlyHandledReports(now: Long = System.currentTimeMillis()): List<HandledReport> {
+        check(identity().second == Role.ADMINISTRADOR) { "No autorizado" }
+        return store.handledReports(now - TimeUnit.DAYS.toMillis(30), now)
     }
     fun detail(id: String): Tracking {
         val (email, role) = identity()
@@ -135,23 +141,14 @@ class ReportService internal constructor(
             ModerationClient.downloadPhoto(report.id, it, ModerationClient.sessionToken(email))
         }
     }
-    /** Consulta el servidor y recupera decisiones confirmadas cuya respuesta se perdió. */
-    fun notification(id: String): org.json.JSONObject {
-        val (email, role) = identity()
-        detail(id)
-        ModerationClient.sessionToken(email)
-        if (role == Role.ADMINISTRADOR) ModerationClient.importReport(detail(id).report)
-        val result = ModerationClient.status(id)
-        if(role == Role.ADMINISTRADOR && result.has("id")) applyDecision(id, result)
-        return result
-    }
-    /** Reintenta únicamente el evento fallido autorizado por el servidor. */
-    fun retryNotification(id: String): org.json.JSONObject {
+    /** Recupera una decisión confirmada cuya respuesta pudo perderse. */
+    internal fun refreshDecision(id: String) {
         val (email, role) = identity()
         check(role == Role.ADMINISTRADOR) { "No autorizado" }
-        ModerationClient.sessionToken(email)
         detail(id)
-        return ModerationClient.retry(id)
+        ModerationClient.sessionToken(email)
+        val result = ModerationClient.status(id)
+        if (result.has("id")) applyDecision(id, result)
     }
     /** Replica una decisión durable una sola vez, preservando su fecha, motivo y administrador originales. */
     private fun applyDecision(id: String, result: JSONObject, event: String = result.getString("id")) {

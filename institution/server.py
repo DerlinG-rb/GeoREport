@@ -1,5 +1,6 @@
 """Institution simulation with local PostgreSQL storage. No official integrations."""
 import argparse
+import errno
 import threading
 try:
     from .moderation import Moderation, ModerationError
@@ -23,9 +24,15 @@ from uuid import uuid4
 
 CATEGORIES = ["Bache / Vía en mal estado", "Falla de alumbrado público", "Basura / Escombros acumulados", "Fuga de agua / Alcantarillado", "Árbol / Rama con riesgo de caída", "Semáforo o señalización averiada", "Cableado / Poste con riesgo eléctrico", "Otro tipo de incidencia urbana"]
 CATEGORIES += ['Baches y daños en la calzada', 'Aceras dañadas', 'Alumbrado público averiado', 'Basura acumulada', 'Contenedores dañados o desbordados', 'Fugas de agua', 'Alcantarillas obstruidas o sin tapa', 'Inundaciones', 'Deslizamientos o derrumbes', 'Árboles caídos o ramas peligrosas', 'Cables caídos o postes dañados', 'Señalización vial dañada', 'Semáforos averiados', 'Obstáculos en vías o aceras', 'Daños en parques o mobiliario público', 'Vertidos o contaminación', 'Otros']
+RISK_INSTITUTION_ID = 'riesgos-demo'
 INSTITUTIONS = [
     {"id": "obras-demo", "name": "Obras Urbanas — DEMOSTRACIÓN", "categories": [CATEGORIES[i] for i in (0, 1, 5, 6, 7)] + CATEGORIES[8:]},
     {"id": "ambiente-demo", "name": "Ambiente y Agua — DEMOSTRACIÓN", "categories": [CATEGORIES[i] for i in (2, 3, 4, 7)] + CATEGORIES[8:]},
+    {"id": RISK_INSTITUTION_ID, "name": "Gestión de Riesgos — DEMOSTRACIÓN", "categories": [
+        'Inundaciones', 'Deslizamientos o derrumbes', 'Árboles caídos o ramas peligrosas',
+        'Cables caídos o postes dañados', 'Obstáculos en vías o aceras',
+        'Árbol / Rama con riesgo de caída', 'Cableado / Poste con riesgo eléctrico',
+    ]},
 ]
 MAX_BODY = 30 * 1024 * 1024
 
@@ -88,6 +95,13 @@ class Repository:
                 if not hmac.compare_digest(old[2], digest):
                     raise ApiError(409, 'La clave ya fue usada con otro contenido')
                 return {'receipt_id': old[0], 'received_at': old[1]}, False
+            if data['institution'] == RISK_INSTITUTION_ID:
+                approved = db.execute('''SELECT 1 FROM moderation_reports r JOIN decisions d ON d.report_id=r.id
+                    WHERE r.id=? AND r.category=? AND d.state='APROBADO'
+                    ''',
+                    (data['report_id'], data['category'])).fetchone()
+                if not approved:
+                    raise ApiError(409, 'Gestión de Riesgos solo recibe reportes aprobados con la categoría registrada')
             receipt, at = str(uuid4()), datetime.now(timezone.utc).isoformat()
             db.execute('INSERT INTO received VALUES (?,?,?,?,?,?)', (receipt, at, data['report_id'], data['institution'], payload, digest))
             return {'receipt_id': receipt, 'received_at': at}, True
@@ -189,6 +203,12 @@ def handler(repository, integration_token, portal_tokens):
             try:
                 if self.path.startswith("/moderation/"):
                     return self.moderation_request()
+                if self.path in ('/gestion-de-riesgos', '/gestion-de-riesgos/'):
+                    page = Path(__file__).parent / 'risk_portal' / 'index.html'
+                    return self.reply(200, page.read_bytes(), 'text/html; charset=utf-8')
+                if self.path == '/gestion-de-riesgos/portal.css':
+                    stylesheet = Path(__file__).parent / 'risk_portal' / 'portal.css'
+                    return self.reply(200, stylesheet.read_bytes(), 'text/css; charset=utf-8')
                 pages = {'/': ('index.html', 'text/html'), '/portal.js': ('portal.js', 'text/javascript'),
                          '/style.css': ('style.css', 'text/css'), '/restablecer-clave': ('reset-password.html', 'text/html'),
                          '/restablecer-clave.js': ('reset-password.js', 'text/javascript')}
@@ -197,7 +217,9 @@ def handler(repository, integration_token, portal_tokens):
                     return self.reply(200, (Path(__file__).parent / 'portal' / name).read_bytes(), kind + '; charset=utf-8')
                 role, scope = self.auth()
                 if self.path == '/institutions':
-                    return self.reply(200, [i for i in INSTITUTIONS if role == 'integration' or i['id'] == scope])
+                    available = [i for i in INSTITUTIONS if i['id'] in portal_tokens
+                                 and (role == 'integration' or i['id'] == scope)]
+                    return self.reply(200, available)
                 if role != 'institution':
                     raise ApiError(403, 'Use una cuenta de institución para consultar evidencias')
                 if self.path == '/reports':
@@ -245,6 +267,8 @@ def handler(repository, integration_token, portal_tokens):
                     raise ApiError(415, 'Se requiere JSON')
                 self.connection.settimeout(20)
                 data = json.loads(self.rfile.read(length))
+                if isinstance(data, dict) and data.get('institution') == RISK_INSTITUTION_ID and RISK_INSTITUTION_ID not in portal_tokens:
+                    raise ApiError(409, 'El portal de Gestión de Riesgos está deshabilitado')
                 receipt, created = repository.receive(data, self.headers.get('Idempotency-Key'))
                 self.reply(201 if created else 200, receipt)
             except (BrokenPipeError, ConnectionResetError):
@@ -258,7 +282,7 @@ def handler(repository, integration_token, portal_tokens):
     return Handler
 
 
-def main():
+def main(*, on_listening=None):
     """Inicia HTTP y el procesador durable de notificaciones en segundo plano."""
     parser = argparse.ArgumentParser()
     parser.add_argument('--host', default='127.0.0.1')
@@ -270,17 +294,29 @@ def main():
     valid_ids = {i['id'] for i in INSTITUTIONS}
     if len(token) < 24 or not portals or not set(portals) <= valid_ids or any(not isinstance(v, str) or len(v) < 24 for v in portals.values()) or len(set([token, *portals.values()])) != len(portals) + 1:
         parser.error('Configure tokens distintos de al menos 24 caracteres; consulte docs/DEMO.md')
-    server = ThreadingHTTPServer((args.host, args.port), handler(Repository(args.database), token, portals))
-    print(f'Institución simulada — demostración académica: http://{args.host}:{args.port}', flush=True)
+    http_handler = handler(Repository(args.database), token, portals)
+    try:
+        server = ThreadingHTTPServer((args.host, args.port), http_handler)
+    except OSError as error:
+        if error.errno != errno.EADDRINUSE:
+            raise
+        parser.exit(1, f'El puerto {args.port} ya está en uso. Si GeoREport está abierto, '
+                    'detén la instancia anterior con Ctrl+C en su terminal y vuelve a ejecutar el comando.\n')
     stop = threading.Event()
     worker = threading.Thread(target=Moderation(args.database).run, args=(stop,), daemon=True)
-    worker.start()
     try:
+        print(f'Institución simulada — demostración académica: http://{args.host}:{server.server_port}', flush=True)
+        if on_listening is not None:
+            on_listening(server.server_address)
+        worker.start()
         server.serve_forever()
+    except KeyboardInterrupt:
+        pass
     finally:
         stop.set()
-        worker.join(timeout=35)
         server.server_close()
+        if worker.ident is not None:
+            worker.join(timeout=35)
 
 if __name__ == '__main__':
     main()

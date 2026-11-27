@@ -38,7 +38,8 @@ class NearbyActivity : AppCompatActivity(), SensorEventListener, LocationListene
     private lateinit var locations: LocationManager
     private lateinit var texture: TextureView
     private lateinit var overlay: Markers
-    private lateinit var permissionButton: MaterialButton
+    private lateinit var permissionMenuItem: MenuItem
+    private lateinit var previewMessage: TextView
     private lateinit var status: TextView
     private lateinit var dataStatus: TextView
     private lateinit var list: LinearLayout
@@ -100,7 +101,7 @@ class NearbyActivity : AppCompatActivity(), SensorEventListener, LocationListene
             setNavigationOnClickListener { finish() }
             menu.add("Ayuda").setIcon(android.R.drawable.ic_menu_help).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
             menu.add("Selección manual").setIcon(R.drawable.ic_category).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
-            menu.add("Permisos")
+            permissionMenuItem = menu.add("Permisos")
             menu.add("Ubicación")
             setOnMenuItemClickListener {
                 when (it.title.toString()) {
@@ -125,6 +126,14 @@ class NearbyActivity : AppCompatActivity(), SensorEventListener, LocationListene
         }
         texture = TextureView(this); overlay = Markers()
         frame.addView(texture, FrameLayout.LayoutParams(-1,-1)); frame.addView(overlay, FrameLayout.LayoutParams(-1,-1))
+        previewMessage = TextView(this).apply {
+            id = R.id.nearbyPreviewMessage
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            text = cameraMessage
+        }
+        frame.addView(previewMessage, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
         val notices = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
@@ -281,21 +290,17 @@ class NearbyActivity : AppCompatActivity(), SensorEventListener, LocationListene
         }
         val needsPermission = !granted(Manifest.permission.CAMERA) ||
             (!granted(Manifest.permission.ACCESS_FINE_LOCATION) && !granted(Manifest.permission.ACCESS_COARSE_LOCATION))
-        permissionButton.visibility = if (needsPermission) View.VISIBLE else View.GONE
-        findViewById<TextView>(R.id.nearbyPreviewMessage).apply {
+        permissionMenuItem.isVisible = needsPermission
+        previewMessage.apply {
             visibility = if (previewReady) View.GONE else View.VISIBLE
             text = cameraMessage
         }
         val here = goodPosition()
         when {
-            !granted(Manifest.permission.CAMERA) ->
-                status.setInlineFeedback("Permiso de cámara necesario", FeedbackTone.WARNING)
-            here == null -> status.setInlineFeedback("Ubicación imprecisa", FeedbackTone.WARNING)
-            !sensorAvailable || !reliable || SystemClock.elapsedRealtimeNanos() - orientationAt !in 0..2_000_000_000L ->
+            here == null -> status.setInlineFeedback(locationMessage ?: "Buscando una ubicación precisa…", FeedbackTone.WARNING)
+            previewReady && (!sensorAvailable || !reliable || SystemClock.elapsedRealtimeNanos() - orientationAt !in 0..2_000_000_000L) ->
                 status.setInlineFeedback("Orientación imprecisa. Usa la selección manual.", FeedbackTone.WARNING)
-            !previewReady ->
-                status.setInlineFeedback("Cámara no disponible. Usa la selección manual.", FeedbackTone.WARNING)
-            approximateFov -> status.setInlineFeedback("Campo de visión aproximado")
+            previewReady && approximateFov -> status.setInlineFeedback("Campo de visión aproximado")
             else -> status.setInlineFeedback("")
         }
         overlay.invalidate()

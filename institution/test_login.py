@@ -75,7 +75,7 @@ class LoginTest(unittest.TestCase):
         repeated = self.request('/moderation/reports/login-test/decision', dict(state='APROBADO', reason=''), token)[1]
         self.assertEqual(decision['id'], repeated['id'])
         self.assertEqual(200, self.request('/moderation/reports/login-test/retry', {}, token)[0])
-        self.assertEqual(2, len(self.request('/institutions', token=token)[1]))
+        self.assertEqual(['obras-demo'], [item['id'] for item in self.request('/institutions', token=token)[1]])
         report = dict(report_id='login-test', category=CATEGORIES[0], description='Prueba aislada',
             location=dict(latitude=-2.19, longitude=-79.88), created_at='2026-11-06T12:00:00Z',
             photo='data:image/jpeg;base64,/9j/2Q==', institution='obras-demo')
