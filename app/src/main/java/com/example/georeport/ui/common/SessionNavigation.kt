@@ -10,6 +10,7 @@ import com.example.georeport.ui.home.HomeActivity
 import com.example.georeport.ui.reports.ReportsActivity
 
 object SessionNavigation {
+    /** Abre la pantalla que corresponde al rol de la sesión vigente o dirige al inicio de sesión. */
     fun route(activity: Activity) {
         val identity = UserStore(activity).sessionIdentity()
         val target = when(identity?.second) {
@@ -23,11 +24,13 @@ object SessionNavigation {
         })
         activity.finish()
     }
+    /** Comprueba la sesión y el rol requerido antes de permitir el acceso a una pantalla. */
     fun require(activity: Activity, role: Role? = null): Boolean {
         val identity = UserStore(activity).sessionIdentity()
         if(identity == null || (role != null && identity.second != role) ||
             !ModerationClient.connected(identity.first)) { route(activity); return false }
         return true
     }
+    /** Borra la sesión y redirige al usuario al inicio de sesión. */
     fun logout(activity: Activity) { UserStore(activity).clearSession(); route(activity) }
 }

@@ -112,6 +112,7 @@ class Moderation:
             raise ModerationError(401, 'Credencial de servidor inválida')
         return dict(row)
 
+    # Valida que el formulario solo cambie el nombre y el celular, y normaliza los valores.
     @staticmethod
     def profile_fields(data):
         if not isinstance(data, dict) or set(data) != {'name', 'phone'}:
@@ -123,6 +124,7 @@ class Moderation:
             raise ModerationError(400, 'Ingresa un celular válido (mínimo 7 dígitos)')
         return name.strip(), phone.strip()
 
+    # Crea en una transacción la cuenta ciudadana, su perfil y su verificador de contraseña.
     def register(self, data):
         if not isinstance(data, dict) or set(data) != {'name', 'phone', 'email', 'password'}:
             raise ModerationError(400, 'Datos de registro inválidos')
@@ -145,11 +147,13 @@ class Moderation:
             db.execute('INSERT INTO account_profiles VALUES (?,?,?)', (account, name, phone))
         return {'email': email, 'role': 'CIUDADANO', 'name': name, 'phone': phone}
 
+    # Deriva el verificador de contraseña con PBKDF2 y el valor aleatorio asociado a la cuenta.
     @staticmethod
     def password_digest(password, salt):
         digest = hashlib.pbkdf2_hmac('sha256', password.encode(), bytes.fromhex(salt), 600000).hex()
         return 'pbkdf2_sha256$600000$' + digest
 
+    # Obtiene el secreto configurado para la recuperación de contraseña.
     @staticmethod
     def reset_secret():
         secret = os.environ.get('GEOREPORT_RESET_SECRET', '')
@@ -157,19 +161,23 @@ class Moderation:
             return secret.encode()
         raise ModerationError(503, 'La recuperación de contraseña no está disponible. Inténtalo más tarde.')
 
+    # Calcula un sello de recuperación separado por propósito para el valor indicado.
     @staticmethod
     def reset_key(secret, purpose, value):
         return hmac.new(secret, f'{purpose}:{value}'.encode(), hashlib.sha256).hexdigest()
 
+    # Genera el código numérico de ocho dígitos correspondiente a una solicitud.
     def recovery_code(self, secret, request_id):
         return f"{int(self.reset_key(secret, 'recovery-code', request_id), 16) % 100_000_000:08d}"
 
+    # Valida y normaliza el correo de una solicitud de recuperación.
     @staticmethod
     def recovery_email(email):
         if not isinstance(email, str) or not valid_email(email.strip().lower()):
             raise ModerationError(400, 'Correo inválido')
         return email.strip().lower()
 
+    # Registra una solicitud con límites de frecuencia y programa el correo cuando corresponde.
     def request_password_reset(self, data, client_ip):
         email = self.recovery_email(data['email'] if isinstance(data, dict) and set(data) == {'email'} else None)
         secret = self.reset_secret()
@@ -199,6 +207,7 @@ class Moderation:
                 db.execute('INSERT INTO password_reset_codes(request_id) VALUES (?)', (request_id,))
         return {'message': RESET_REQUEST_MESSAGE}
 
+    # Valida el código, registra los intentos fallidos y guarda la nueva contraseña si sigue vigente.
     def reset_password_with_code(self, data):
         email = self.recovery_email(data['email'])
         code, password = data['code'], data['password']
@@ -232,17 +241,20 @@ class Moderation:
             self.save_reset_password(db, row['account'], salt, digest)
         return {'ok': True}
 
+    # Comprueba el tipo y la longitud permitida de la nueva contraseña.
     @staticmethod
     def validate_new_password(password):
         if not isinstance(password, str) or not 6 <= len(password) <= 1024:
             raise ModerationError(400, 'La contraseña debe tener entre 6 y 1024 caracteres')
 
+    # Actualiza la contraseña e invalida las sesiones y solicitudes previas de la cuenta.
     @staticmethod
     def save_reset_password(db, account, salt, digest):
         db.execute('UPDATE passwords SET salt=?,digest=? WHERE account=?', (salt, digest, account))
         db.execute('DELETE FROM sessions WHERE account=?', (account,))
         db.execute('UPDATE password_resets SET token_hash=NULL,next_at=NULL WHERE account=?', (account,))
 
+    # Completa la recuperación mediante un código vigente o un enlace antiguo compatible.
     def reset_password(self, data):
         if isinstance(data, dict) and set(data) == {'email', 'code', 'password'}:
             return self.reset_password_with_code(data)
@@ -270,6 +282,7 @@ class Moderation:
             self.save_reset_password(db, row['account'], salt, digest)
         return {'ok': True}
 
+    # Procesa un correo de recuperación pendiente y reprograma el envío ante un fallo temporal.
     def process_password_reset(self):
         if not self.mail_configured():
             return False
@@ -309,12 +322,14 @@ class Moderation:
                        (next_at, row['id'], attempt))
         return True
 
+    # Consulta el nombre y el celular de la cuenta autenticada junto con su correo y rol.
     def profile(self, actor):
         with self.connect() as db:
             row = db.execute('SELECT name,phone FROM account_profiles WHERE account=?', (actor['id'],)).fetchone()
         return dict(email=actor['email'], role=actor['role'],
                     name=row['name'] if row else '', phone=row['phone'] if row else '')
 
+    # Valida y guarda los campos de perfil de la cuenta autenticada.
     def update_profile(self, actor, data):
         name, phone = self.profile_fields(data)
         with self.connect() as db:
@@ -372,6 +387,7 @@ class Moderation:
             return dict(email=row['email'], role=row['role'], token=token, expires_at=int(expires*1000),
                         name=profile['name'] if profile else '', phone=profile['phone'] if profile else '')
 
+    # Elimina del servidor la sesión asociada a la credencial indicada.
     def logout(self, token):
         with self.connect() as db:
             db.execute('DELETE FROM sessions WHERE token_hash=?', (hashlib.sha256(token.encode()).hexdigest(),))
@@ -441,6 +457,7 @@ class Moderation:
                     db.execute('UPDATE report_details SET photo=? WHERE report_id=?', (details[-1], data['id']))
         return {'synced': True}
 
+    # Valida la referencia, el texto, las coordenadas y el tamaño de la evidencia del reporte.
     @staticmethod
     def report_details(data, fields):
         ticket = data['ticket']
@@ -464,6 +481,7 @@ class Moderation:
                 raise ModerationError(400, 'Fotografía inválida o mayor a 20 MiB')
         return (*(data[key] for key in fields[:-1]), int(data['location_confirmed']), photo)
 
+    # Lista los reportes autorizados con sus metadatos y decisiones de moderación.
     def history(self, actor):
         query = '''SELECT r.id,r.category,r.created_at,a.email AS user_email,
             p.ticket,p.description,p.location,p.latitude,p.longitude,p.location_confirmed,
@@ -476,6 +494,7 @@ class Moderation:
             rows = db.execute(query + scope + ' ORDER BY r.created_at DESC, r.id', parameters).fetchall()
         return {'reports': [dict(row) for row in rows]}
 
+    # Devuelve la evidencia original únicamente a su autor o a un administrador.
     def report_photo(self, actor, report_id):
         scope, parameters = ('', (report_id,)) if actor['role'] == 'ADMINISTRADOR' else (
             ' AND r.author=?', (report_id, actor['id']))
@@ -525,6 +544,7 @@ class Moderation:
                 FROM decisions d JOIN notifications n ON n.event_id=d.id WHERE report_id=?''', (report_id,)).fetchone()
         return dict(row) if row else {'state': report['state'], 'notification': 'sin_decision'}
 
+    # Lista los avisos de aprobación de la cuenta y marca cuáles ya se leyeron.
     def inbox(self, actor):
         with self.connect() as db:
             rows = db.execute("""SELECT d.id, d.report_id, r.category, d.decided_at,
@@ -535,6 +555,7 @@ class Moderation:
                 (actor['id'],)).fetchall()
         return {'items': [dict(row, is_read=bool(row['is_read']), message='Tu incidencia de ' + row['category'] + ' fue validada por el administrador.') for row in rows]}
 
+    # Registra la lectura de un aviso de aprobación que pertenece a la cuenta autenticada.
     def read_notification(self, actor, event_id):
         with self.connect() as db:
             row = db.execute("""SELECT d.id FROM decisions d JOIN moderation_reports r ON r.id=d.report_id
@@ -601,6 +622,7 @@ class Moderation:
                     WHERE event_id=? AND lease=?''', (state, message, now+min(3600, 30*2**min(attempts,7)), row['event_id'], lease))
         return True
 
+    # Distingue los fallos de correo que admiten un reintento de los rechazos definitivos.
     @staticmethod
     def retryable_email_error(error):
         if isinstance(error, smtplib.SMTPRecipientsRefused):
@@ -609,27 +631,32 @@ class Moderation:
             return 400 <= error.smtp_code < 500
         return not isinstance(error, urllib.error.HTTPError) or error.code in (409, 429) or error.code >= 500
 
+    # Lee los datos que el servidor usa para autenticarse ante Gmail por SMTP.
     @staticmethod
     def smtp_settings():
         return (os.environ.get('GEOREPORT_SMTP_USER', '').strip(),
                 os.environ.get('GEOREPORT_SMTP_APP_PASSWORD', '').replace(' ', '').strip())
 
+    # Determina el remitente configurado para el proveedor de correo activo.
     def sender_email(self):
         username, password = self.smtp_settings()
         return username if username or password else os.environ.get('GEOREPORT_MAIL_FROM')
 
+    # Comprueba si el servidor tiene los datos necesarios para enviar correos.
     def mail_configured(self):
         username, password = self.smtp_settings()
         if username or password:
             return bool(password) and valid_email(username)
         return bool(os.environ.get('RESEND_API_KEY')) and valid_email(self.sender_email())
 
+    # Envía el mensaje por Gmail SMTP cuando está configurado o por la API de Resend.
     def deliver_email(self, payload, idempotency_key):
         username, password = self.smtp_settings()
         if username and password:
             return self.send_smtp_email(payload, idempotency_key, username, password)
         return self.send_email(payload, idempotency_key)
 
+    # Construye el mensaje de correo y lo envía por una conexión SMTP cifrada.
     @staticmethod
     def send_smtp_email(payload, idempotency_key, username, password):
         data = json.loads(payload)
@@ -650,6 +677,7 @@ class Moderation:
             connection.close()
         return message_id
 
+    # Envía el correo a Resend y devuelve el identificador confirmado por el proveedor.
     @staticmethod
     def send_email(payload, idempotency_key):
         request = urllib.request.Request('https://api.resend.com/emails', data=payload.encode(), headers={

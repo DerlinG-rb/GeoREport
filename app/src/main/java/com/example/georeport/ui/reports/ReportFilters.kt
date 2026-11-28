@@ -12,6 +12,7 @@ internal data class ReportFilters(
     val category: String = "Todas",
     val newest: Boolean = true
 ) {
+    /** Aplica la búsqueda, el estado, la categoría y el orden a los reportes autorizados. */
     fun apply(rows: List<Tracking>): List<Tracking> {
         val terms = normalize(query).split(Regex("\\s+")).filter { it.isNotEmpty() }
         val matching = rows.filter { row ->
@@ -28,6 +29,7 @@ internal data class ReportFilters(
     }
 }
 
+/** Convierte el estado interno del reporte en una etiqueta legible. */
 internal fun ReportState.displayLabel(): String = when (this) {
     ReportState.ENVIADO -> "Enviado"
     ReportState.EN_VALIDACION -> "En revisión"
@@ -37,5 +39,6 @@ internal fun ReportState.displayLabel(): String = when (this) {
     ReportState.RESUELTO -> "Resuelto"
 }
 
+/** Normaliza texto para buscar con independencia de tildes y mayúsculas. */
 private fun normalize(value: String) = Normalizer.normalize(value, Normalizer.Form.NFD)
     .replace(Regex("\\p{M}+"), "").lowercase(Locale.ROOT).trim()

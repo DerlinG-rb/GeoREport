@@ -11,6 +11,9 @@ import com.example.georeport.R
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.card.MaterialCardView
 
+internal const val DOCUMENTS_TAB = 4
+
+/** Crea la vista del logotipo con los márgenes y la descripción compartidos. */
 internal fun Context.brandRow() = ImageView(this).apply {
     setImageResource(R.drawable.geo_brand)
     scaleType = ImageView.ScaleType.FIT_START
@@ -22,11 +25,13 @@ internal fun Context.brandRow() = ImageView(this).apply {
     }
 }
 
+/** Crea un texto con la tipografía y el tamaño de GeoREport. */
 internal fun Context.designText(value: String, size: Float = 16f) = TextView(this).apply {
     text = value
     applyGeoText(size)
 }
 
+/** Construye una tarjeta con un contenedor vertical para el contenido recibido. */
 internal fun Context.designPanel(tint: Int = R.color.mock_panel, build: LinearLayout.() -> Unit): MaterialCardView {
     val context = this
     return MaterialCardView(this).apply {
@@ -41,6 +46,7 @@ internal fun Context.designPanel(tint: Int = R.color.mock_panel, build: LinearLa
     }
 }
 
+/** Construye las pestañas de navegación inferior según el rol y la sección activa. */
 internal fun Context.reportNavigation(admin: Boolean, selected: Int, navigate: (Int) -> Unit) =
     BottomNavigationView(this).apply {
         background = android.graphics.drawable.LayerDrawable(arrayOf(
@@ -56,7 +62,8 @@ internal fun Context.reportNavigation(admin: Boolean, selected: Int, navigate: (
         itemActiveIndicatorColor = ColorStateList.valueOf(ContextCompat.getColor(context, R.color.primary_light))
         menu.add(0, 1, 0, if (admin) "Reportes" else "Inicio").setIcon(if (admin) R.drawable.ic_category else R.drawable.ic_home)
         menu.add(0, 2, 1, if (admin) "Envíos" else "Reportes").setIcon(if (admin) R.drawable.ic_send else R.drawable.ic_category)
-        menu.add(0, 3, 2, "Cuenta").setIcon(R.drawable.ic_person)
+        if (admin) menu.add(0, DOCUMENTS_TAB, 2, "Documentos").setIcon(R.drawable.ic_documents)
+        menu.add(0, 3, 3, "Cuenta").setIcon(R.drawable.ic_person)
         selectedItemId = selected
         setOnItemSelectedListener {
             if (it.itemId != selectedItemId) navigate(it.itemId)

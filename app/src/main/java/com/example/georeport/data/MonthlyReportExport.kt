@@ -16,6 +16,7 @@ internal data class HandledReport(
     val receipt: String
 )
 
+/** Escribe el registro mensual en CSV UTF-8 con encabezado, fechas con zona y campos protegidos para hojas de cálculo. */
 internal fun writeMonthlyReportCsv(output: Writer, reports: List<HandledReport>) {
     val date = SimpleDateFormat("yyyy-MM-dd HH:mm:ss XXX", Locale.ROOT)
     output.write("\uFEFFCódigo,Categoría,Fecha de reporte,Última atención,Estado,Institución,Comprobante\r\n")

@@ -22,6 +22,7 @@ if len(password) < 6 or password != getpass.getpass('Confirme contraseña: '):
     parser.error('Contraseñas diferentes o demasiado corta')
 adb = ['adb'] + (['-s', args.serial] if args.serial else [])
 package = 'com.example.georeport'
+# Ejecuta ADB para el dispositivo elegido y comprueba que el comando termine correctamente.
 def run(parts, **kwargs):
     return subprocess.run(adb + parts, check=True, **kwargs)
 run(['shell', 'am', 'force-stop', package], stdout=subprocess.DEVNULL)

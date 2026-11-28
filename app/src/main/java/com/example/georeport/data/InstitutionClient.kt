@@ -18,12 +18,15 @@ data class Institution(val id: String, val name: String, val categories: List<St
 data class Receipt(val id: String, val at: String)
 
 interface InstitutionGateway {
+    /** Consulta las entidades disponibles y las categorías que admite cada una. */
     fun institutions(): List<Institution>
+    /** Entrega una copia del reporte al destino indicado y devuelve el comprobante. */
     fun send(report: IncidentReport, institution: String): Receipt
 }
 
 /** Uses the current administrator session for institution discovery and delivery. */
 class InstitutionClient(private val context: Context, private val token: String) : InstitutionGateway {
+    /** Abre una solicitud institucional autenticada con la sesión administrativa y traduce los errores de acceso. */
     private fun request(path: String, body: JSONObject? = null, key: String? = null): String {
         check(token.isNotBlank()) { "La sesión del servidor expiró. Cierra sesión e inicia nuevamente" }
         val url = URL(BuildConfig.INSTITUTION_URL.trimEnd('/') + path)
@@ -48,6 +51,7 @@ class InstitutionClient(private val context: Context, private val token: String)
             return connection.inputStream.bufferedReader().use { it.readText() }
         } finally { connection.disconnect() }
     }
+    /** Convierte la respuesta del catálogo institucional en una lista de entidades. */
     override fun institutions(): List<Institution> {
         val array = JSONArray(request("/institutions"))
         return (0 until array.length()).map { index ->
@@ -55,6 +59,7 @@ class InstitutionClient(private val context: Context, private val token: String)
             Institution(item.getString("id"), item.getString("name"), (0 until categories.length()).map { categories.getString(it) })
         }
     }
+    /** Genera una copia JPEG sin metadatos y deriva el reporte con una clave de idempotencia estable. */
     override fun send(report: IncidentReport, institution: String): Receipt {
         require(report.latitude != null && report.longitude != null) { "El reporte no tiene coordenadas confirmadas" }
         require(report.description.isNotBlank()) { "El reporte no tiene descripción" }

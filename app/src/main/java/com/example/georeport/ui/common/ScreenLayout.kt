@@ -13,7 +13,7 @@ import com.example.georeport.R
 
 data class UsableWindow(val widthDp: Int, val heightDp: Int, val keyboardVisible: Boolean)
 
-/** Keep forms inside the usable window, including when resized or the keyboard opens. */
+/** Ajusta el contenido al espacio útil de la ventana cuando cambian las barras, el tamaño o el teclado. */
 fun AppCompatActivity.fitScreenContent(root: View, onWindowChanged: (UsableWindow) -> Unit = {}) {
     // All three screens use a light background, also in the current night theme.
     enableEdgeToEdge(

@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from institution.server import RISK_INSTITUTION_ID, main
 
 
+# Prepara las credenciales temporales y arranca el servidor local de GeoREport.
 def run():
     os.environ.setdefault('GEOREPORT_INTEGRATION_TOKEN', secrets.token_urlsafe(32))
     generated_risk_key = None
@@ -22,6 +23,7 @@ def run():
         portals[RISK_INSTITUTION_ID] = risk_key
         os.environ['GEOREPORT_PORTAL_TOKENS'] = json.dumps(portals)
 
+    # Muestra en una terminal interactiva la dirección y la clave temporal cuando el servidor escucha en el equipo local.
     def show_local_portal(address):
         host, port = address
         if generated_risk_key and sys.stdout.isatty() and ipaddress.ip_address(host).is_loopback:

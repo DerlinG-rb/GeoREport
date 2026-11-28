@@ -2,6 +2,8 @@ package com.example.georeport.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.example.georeport.notifications.ApprovalInbox
+import com.example.georeport.notifications.ApprovalNotificationJob
 import org.json.JSONObject
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -15,11 +17,14 @@ import java.security.SecureRandom
 class UserStore(context: Context) {
     init { ModerationClient.initialize(context) }
 
+    private val appContext = context.applicationContext
     private val prefs: SharedPreferences =
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    /** Comprueba si el correo normalizado figura en la copia local de cuentas. */
     fun isEmailRegistered(email: String): Boolean = readUsers().has(normalize(email))
 
+    /** Crea una cuenta en el almacenamiento local con un verificador de contraseña. */
     fun register(fullName: String, email: String, phone: String, password: String): Boolean {
         val key = normalize(email)
         val users = readUsers()
@@ -38,6 +43,7 @@ class UserStore(context: Context) {
         return prefs.edit().putString(KEY_USERS, users.toString()).commit()
     }
 
+    /** Comprueba el verificador local de una cuenta y registra la sesión si coincide. */
     fun login(email: String, password: String): Boolean {
         val user = readUsers().optJSONObject(normalize(email)) ?: return false
         val salt = user.optString(KEY_SALT)
@@ -51,9 +57,11 @@ class UserStore(context: Context) {
         )
     }
 
+    /** Lee el nombre guardado para el correo indicado. */
     fun getUserName(email: String): String? =
         readUsers().optJSONObject(normalize(email))?.optString(KEY_NAME)?.takeIf { it.isNotBlank() }
 
+    /** Obtiene el número de celular guardado para la sesión actual. */
     fun getSessionPhone(): String = readUsers().optJSONObject(getSessionEmail().orEmpty())?.optString(KEY_PHONE).orEmpty()
 
     /** Solo conserva una copia del perfil público; la autenticación pertenece al servidor. */
@@ -67,34 +75,41 @@ class UserStore(context: Context) {
         return prefs.edit().putString(KEY_USERS, users.toString()).commit()
     }
 
+    /** Inicia sesión contra el servidor y guarda la identidad devuelta en el dispositivo. */
     fun loginServer(email: String, password: String) {
         val profile = ModerationClient.login(email, password)
         check(cacheServerProfile(profile)) { "No se pudo guardar el perfil en el dispositivo" }
         check(prefs.edit().putString(KEY_SESSION, normalize(profile.getString("email"))).commit()) { "No se pudo guardar la sesión" }
     }
 
+    /** Solicita el registro de una cuenta en el servidor usando los datos del formulario. */
     fun registerServer(name: String, email: String, phone: String, password: String) {
         ModerationClient.register(name.trim(), normalize(email), phone.trim(), password)
     }
 
+    /** Actualiza la copia local del perfil con los datos del servidor. */
     fun refreshProfile() {
         ModerationClient.sessionToken(checkNotNull(getSessionEmail()))
         check(cacheServerProfile(ModerationClient.profile()))
     }
 
+    /** Guarda los cambios de perfil en el servidor y actualiza la copia local. */
     fun updateProfile(name: String, phone: String): Boolean {
         require(name.trim().isNotEmpty() && AuthValidator.isValidPhone(phone))
         ModerationClient.sessionToken(checkNotNull(getSessionEmail()))
         return cacheServerProfile(ModerationClient.updateProfile(name.trim(), phone.trim()))
     }
 
+    /** Registra el correo normalizado de la cuenta activa. */
     fun saveSession(email: String) {
         prefs.edit().putString(KEY_SESSION, normalize(email)).apply()
     }
 
+    /** Lee el correo asociado a la sesión local. */
     fun getSessionEmail(): String? =
         prefs.getString(KEY_SESSION, null)?.takeIf { it.isNotBlank() }
 
+    /** Devuelve el correo y el rol registrados para una sesión que tiene un perfil local válido. */
     fun sessionIdentity(): Pair<String, com.example.georeport.domain.Role>? {
         val email = getSessionEmail() ?: return null
         val user = readUsers().optJSONObject(email) ?: return null
@@ -108,8 +123,11 @@ class UserStore(context: Context) {
     fun clearSession() {
         ModerationClient.logout()
         prefs.edit().remove(KEY_SESSION).apply()
+        ApprovalNotificationJob.cancel(appContext)
+        ApprovalInbox(appContext).dismissNotification()
     }
 
+    /** Recupera el contenido JSON de las cuentas almacenadas en preferencias. */
     private fun readUsers(): JSONObject {
         val raw = prefs.getString(KEY_USERS, null) ?: return JSONObject()
         return try {
@@ -119,14 +137,17 @@ class UserStore(context: Context) {
         }
     }
 
+    /** Normaliza el correo para usarlo como clave de búsqueda en las preferencias. */
     private fun normalize(email: String): String = email.trim().lowercase()
 
+    /** Genera un valor aleatorio para el verificador de contraseña local. */
     private fun generateSalt(): String {
         val bytes = ByteArray(SALT_SIZE)
         SecureRandom().nextBytes(bytes)
         return bytes.toHex()
     }
 
+    /** Calcula el verificador usado por las cuentas locales compatibles. */
     private fun hashPassword(password: String, salt: String): String {
         val digest = MessageDigest.getInstance("SHA-256")
         var result = digest.digest((salt + password).toByteArray(Charsets.UTF_8))
@@ -136,6 +157,7 @@ class UserStore(context: Context) {
         return result.toHex()
     }
 
+    /** Convierte los bytes en una representación hexadecimal. */
     private fun ByteArray.toHex(): String = joinToString("") { byte ->
         "%02x".format(byte.toInt() and 0xFF)
     }

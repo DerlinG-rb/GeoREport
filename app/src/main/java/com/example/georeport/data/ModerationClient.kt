@@ -16,6 +16,7 @@ object ModerationClient {
     @Volatile private var expiresAt: Long = Long.MAX_VALUE
     private var session: ServerSession? = null
 
+    /** Restaura la sesión cifrada si corresponde al servidor configurado y aún está vigente. */
     @Synchronized fun initialize(context: android.content.Context) {
         if (session != null) return
         session = ServerSession(context)
@@ -25,25 +26,31 @@ object ModerationClient {
         } else session?.clear()
     }
 
+    /** Solicita al servidor el registro de una cuenta ciudadana. */
     fun register(name: String, actor: String, phone: String, password: String): JSONObject = request(
         "/register", JSONObject().put("name", name).put("email", actor).put("phone", phone).put("password", password),
         secret = null, authenticated = false
     )
 
+    /** Solicita un código de recuperación para el correo indicado. */
     fun requestPasswordReset(email: String) {
         request("/password/forgot", JSONObject().put("email", email), secret = null, authenticated = false)
     }
 
+    /** Envía al servidor el código y la nueva contraseña para completar el restablecimiento. */
     fun resetPassword(email: String, code: String, password: String) {
         val body = JSONObject().put("email", email).put("code", code).put("password", password)
         request("/password/reset", body, secret = null, authenticated = false)
     }
 
+    /** Consulta el perfil de la cuenta autenticada. */
     fun profile(): JSONObject = request("/profile")
+    /** Envía al servidor el nuevo nombre y celular del perfil. */
     fun updateProfile(name: String, phone: String): JSONObject = request(
         "/profile", JSONObject().put("name", name).put("phone", phone)
     )
 
+    /** Autentica la cuenta, valida la identidad devuelta y guarda la sesión cifrada. */
     @Synchronized fun login(actor: String, password: String, role: String? = null): JSONObject {
         val result = request("/login", JSONObject().put("email", actor).put("password", password), secret = null, authenticated = false)
         check(result.getString("email").equals(actor, ignoreCase = true) && (role == null || result.getString("role") == role)) { "La cuenta del servidor no corresponde a esta sesión" }
@@ -54,6 +61,7 @@ object ModerationClient {
         return result
     }
 
+    /** Devuelve la credencial vigente de la cuenta solicitada o indica que debe iniciar sesión. */
     @Synchronized fun sessionToken(actor: String): String {
         check(connected(actor)) { "La sesión del servidor expiró. Cierra sesión e inicia nuevamente" }
         return checkNotNull(token)
@@ -74,6 +82,7 @@ object ModerationClient {
     /** Descarta credenciales al cerrar sesión. */
     @Synchronized fun disconnect() { token = null; email = null; session?.clear() }
 
+    /** Borra la sesión del dispositivo y solicita la revocación remota en segundo plano. */
     fun logout() {
         val previous = token
         disconnect()
@@ -82,6 +91,7 @@ object ModerationClient {
         }.apply { isDaemon = true; start() }
     }
 
+    /** Registra los metadatos de un reporte local para incorporarlo a la moderación del servidor. */
     fun importReport(report: IncidentReport) {
         request("/import", JSONObject().put("id", report.id).put("category", report.category)
             .put("created_at", report.createdAt).put("email", report.userEmail))
@@ -116,8 +126,10 @@ object ModerationClient {
         }
     }
 
+    /** Obtiene el historial autorizado, incluidos los datos de las decisiones sincronizadas. */
     fun history(secret: String): JSONArray = request("/reports", secret = secret).getJSONArray("reports")
 
+    /** Descarga la evidencia binaria al archivo de destino y comprueba que la transferencia esté completa. */
     fun downloadPhoto(id: String, destination: File, secret: String) {
         require(id.matches(Regex("[A-Za-z0-9_-]{1,100}")))
         exchange("/reports/$id/photo", secret, true) { connection ->
@@ -136,13 +148,15 @@ object ModerationClient {
         "/reports/$id/decision", JSONObject().put("state", state).put("reason", reason.trim())
     )
 
-    /** Consulta el resultado persistido aunque se haya perdido la respuesta original. */
-    fun inbox(): JSONObject = request("/inbox")
-    fun readNotification(id: String): JSONObject = request("/inbox/$id/read", JSONObject())
+    /** Consulta los avisos de aprobación y su estado de lectura para la cuenta autenticada. */
+    fun inbox(secret: String): JSONObject = request("/inbox", secret = secret)
+    /** Confirma en el servidor que el usuario leyó un aviso. */
+    fun readNotification(id: String, secret: String): JSONObject = request("/inbox/$id/read", JSONObject(), secret)
 
+    /** Consulta el estado persistido de un reporte y de su decisión. */
     fun status(id: String): JSONObject = request("/reports/$id")
 
-    /** Ejecuta JSON por HTTPS, sin redirecciones ni persistencia de secretos. */
+    /** Envía o consulta JSON mediante la conexión configurada para moderación. */
     private fun request(path: String, body: JSONObject? = null, secret: String? = token, authenticated: Boolean = true): JSONObject =
         exchange(path, secret, authenticated) { connection ->
             if (body != null) {
@@ -152,12 +166,14 @@ object ModerationClient {
             JSONObject(response(connection, secret).bufferedReader().use { it.readText() })
         }
 
+    /** Prepara la conexión para enviar un cuerpo JSON mediante POST. */
     private fun prepareJsonPost(connection: HttpURLConnection) {
         connection.requestMethod = "POST"
         connection.doOutput = true
         connection.setRequestProperty("Content-Type", "application/json")
     }
 
+    /** Devuelve el cuerpo de una respuesta exitosa y convierte los errores HTTP en excepciones del servidor. */
     private fun response(connection: HttpURLConnection, secret: String?): java.io.InputStream {
         val code = connection.responseCode
         if (code in 200..299) return connection.inputStream
@@ -171,6 +187,7 @@ object ModerationClient {
         throw ServerException(code, message?.takeIf { it.isNotBlank() } ?: "Servidor no disponible (HTTP $code)")
     }
 
+    /** Abre una conexión de moderación con tiempo límite, valida el protocolo y la cierra al terminar. */
     private inline fun <T> exchange(path: String, secret: String?, authenticated: Boolean, block: (HttpURLConnection) -> T): T {
         if (authenticated) require(!secret.isNullOrBlank()) { "Inicia sesión nuevamente para acceder al servidor" }
         val url = URL(BuildConfig.INSTITUTION_URL.trimEnd('/') + "/moderation" + path)

@@ -149,6 +149,12 @@
     <string name="profile_edit">Editar perfil</string>
     <string name="navigate_back">Volver</string>
     <string name="notifications_title">Notificaciones</string>
+    <string name="approval_channel_name">Reportes validados</string>
+    <string name="approval_notification_title">Reporte validado</string>
+    <plurals name="approval_notification_summary">
+        <item quantity="one">Tienes %d reporte validado.</item>
+        <item quantity="other">Tienes %d reportes validados.</item>
+    </plurals>
     <string name="map_gps_available">GPS disponible</string>
     <string name="map_location">Mapa de ubicación</string>
 </resources>

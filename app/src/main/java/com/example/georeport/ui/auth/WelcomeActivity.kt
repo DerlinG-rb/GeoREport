@@ -14,6 +14,7 @@ import com.example.georeport.ui.common.*
 import com.google.android.material.button.MaterialButton
 
 class WelcomeActivity : AppCompatActivity() {
+    /** Reanuda una sesión vigente o muestra los accesos para registrarse e iniciar sesión. */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (UserStore(this).sessionIdentity()?.first?.let(ModerationClient::connected) == true) {

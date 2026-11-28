@@ -27,6 +27,7 @@ data class IncidentReport(
 class ReportStore internal constructor(internal val database: Database) {
     constructor(context: Context) : this(database(context.applicationContext))
 
+    /** Inserta el reporte y sus índices locales dentro de una transacción. */
     fun save(report: IncidentReport): Boolean = try {
         val db = database.writableDatabase
         db.beginTransaction()
@@ -39,6 +40,7 @@ class ReportStore internal constructor(internal val database: Database) {
         false
     }
 
+    /** Recupera todos los reportes locales en el orden en que se almacenaron. */
     fun getAll(): List<IncidentReport> =
         database.readableDatabase.rawQuery("SELECT payload FROM reports ORDER BY id", null).use { cursor ->
             buildList {
@@ -46,11 +48,13 @@ class ReportStore internal constructor(internal val database: Database) {
             }
         }
 
+    /** Busca un reporte local por su identificador estable. */
     internal fun find(id: String): IncidentReport? =
         database.readableDatabase.rawQuery("SELECT payload FROM reports WHERE report_key=?", arrayOf(id)).use { cursor ->
             if (cursor.moveToFirst()) JSONObject(cursor.getString(0)).toIncidentReport() else null
         }
 
+    /** Lee una fila por reporte con atención en el período y ordena por la última intervención. */
     internal fun handledReports(from: Long, through: Long): List<HandledReport> =
         database.readableDatabase.rawQuery(
             """SELECT r.payload, w.state, w.institution, w.receipt, recent.handled_at
@@ -81,6 +85,36 @@ class ReportStore internal constructor(internal val database: Database) {
             }
         }
 
+    /** Lee el registro completo y la última atención de cada reporte en una sola consulta. */
+    internal fun reportRegister(): List<ReportRegisterEntry> =
+        database.readableDatabase.rawQuery(
+            """SELECT r.payload, w.state, w.institution, w.receipt, attention.handled_at
+                FROM reports r
+                LEFT JOIN workflow w ON w.report_key = r.report_key
+                LEFT JOIN (
+                    SELECT report_key, MAX(at) AS handled_at FROM events
+                    WHERE new_state IN ('APROBADO', 'RECHAZADO', 'CANALIZADO', 'RESUELTO')
+                    GROUP BY report_key
+                ) attention ON attention.report_key = r.report_key""",
+            null
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    val report = JSONObject(cursor.getString(0)).toIncidentReport()
+                    add(ReportRegisterEntry(
+                        code = "GR-${report.ticket}",
+                        category = report.category,
+                        createdAt = report.createdAt,
+                        handledAt = if (cursor.isNull(4)) null else cursor.getLong(4),
+                        state = cursor.getString(1)?.let(ReportState::valueOf) ?: ReportState.ENVIADO,
+                        institution = cursor.getString(2).orEmpty(),
+                        receipt = cursor.getString(3).orEmpty()
+                    ))
+                }
+            }.sortedByDescending { it.createdAt }
+        }
+
+    /** Crea o actualiza la copia local de un reporte remoto y conserva la fotografía privada que corresponda. */
     internal fun cacheRemote(report: IncidentReport) {
         val db = database.writableDatabase
         db.beginTransaction()
@@ -104,17 +138,20 @@ class ReportStore internal constructor(internal val database: Database) {
         }
     }
 
+    /** Cuenta los reportes almacenados en la base local. */
     fun count(): Int = database.readableDatabase.rawQuery("SELECT COUNT(*) FROM reports", null).use {
         it.moveToFirst()
         it.getInt(0)
     }
 
+    /** Comprueba si algún reporte todavía referencia el archivo fotográfico indicado. */
     fun usesPhoto(path: String): Boolean = database.readableDatabase.rawQuery(
         "SELECT 1 FROM reports WHERE photo_path = ? LIMIT 1", arrayOf(path)
     ).use { it.moveToFirst() }
 
     internal class Database(private val context: Context) :
         SQLiteOpenHelper(context, "georeport_reports.db", null, 4) {
+        /** Crea las tablas e índices cuando Android inicializa la base de reportes. */
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL("CREATE TABLE reports (id INTEGER PRIMARY KEY, payload TEXT NOT NULL, photo_path TEXT, report_key TEXT)")
             db.execSQL("CREATE INDEX reports_photo ON reports(photo_path)")
@@ -139,6 +176,7 @@ class ReportStore internal constructor(internal val database: Database) {
             }
         }
 
+        /** Migra los reportes de preferencias antiguas a SQLite y retira la copia anterior tras confirmar los cambios. */
         override fun onOpen(db: SQLiteDatabase) {
             super.onOpen(db)
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -175,6 +213,7 @@ class ReportStore internal constructor(internal val database: Database) {
         db.execSQL("CREATE INDEX IF NOT EXISTS locations_coordinates ON report_locations(latitude,longitude)")
         db.execSQL("CREATE TABLE IF NOT EXISTS shared_visibility (report_key TEXT PRIMARY KEY,enabled INTEGER NOT NULL DEFAULT 0,public_description TEXT NOT NULL DEFAULT '')")
     }
+    /** Escribe el reporte serializado y actualiza sus datos de seguimiento e índice geográfico. */
     fun insertReport(db: SQLiteDatabase, report: IncidentReport) {
         db.insertOrThrow("reports", null, ContentValues().apply {
             put("payload", report.toJson().toString()); put("photo_path", report.photoPath); put("report_key", report.id)
@@ -195,6 +234,7 @@ class ReportStore internal constructor(internal val database: Database) {
             put("confirmed", if(report.locationConfirmed) 1 else 0)
         }, SQLiteDatabase.CONFLICT_REPLACE)
     }
+    /** Serializa el reporte con los campos usados en el almacenamiento local. */
     fun IncidentReport.toJson(): JSONObject = JSONObject().apply {
         put("id", id)
         put("location_confirmed", locationConfirmed)
@@ -210,6 +250,7 @@ class ReportStore internal constructor(internal val database: Database) {
         put(KEY_CREATED_AT, createdAt)
     }
 
+    /** Convierte un registro JSON en un reporte y aplica valores compatibles con datos históricos. */
     fun JSONObject.toIncidentReport(): IncidentReport = IncidentReport(
         ticket = optInt(KEY_TICKET),
         userEmail = optString(KEY_USER_EMAIL),
@@ -228,6 +269,7 @@ class ReportStore internal constructor(internal val database: Database) {
         // The production constructor passes only applicationContext, never an Activity.
         @android.annotation.SuppressLint("StaticFieldLeak")
         @Volatile private var instance: Database? = null
+        /** Reutiliza el gestor SQLite creado con el contexto de la aplicación. */
         fun database(context: Context): Database = instance ?: synchronized(this) {
             instance ?: Database(context).also { instance = it }
         }

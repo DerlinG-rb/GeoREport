@@ -1,14 +1,18 @@
 'use strict';
 let token = '', generation = 0, detailRequest = 0;
+/** Busca un elemento del portal por su identificador. */
 const $ = id => document.getElementById(id);
 const expectedInstitution = $('access').dataset.institution;
+/** Consulta la API con la clave de la entidad y devuelve la respuesta JSON. */
 async function api(path) {
   const response = await fetch(path, {headers: {Authorization: `Bearer ${token}`}, cache: 'no-store'});
   const data = await response.json();
   if (!response.ok) throw Error(data.error || 'No se pudo conectar');
   return data;
 }
+/** Crea un elemento de texto y lo incorpora al contenedor indicado. */
 function text(parent, tag, value) { const node = document.createElement(tag); node.textContent = value; parent.append(node); return node; }
+/** Actualiza la bandeja de recepciones para la sesión que sigue activa. */
 async function refresh() {
   const current = generation;
   $('status').textContent = 'Cargando reportes…';
@@ -18,11 +22,13 @@ async function refresh() {
     $('reports').replaceChildren();
     for (const row of rows) {
       const button = text($('reports'), 'button', `${row.category} · ${new Date(row.received_at).toLocaleString('es')} · ${row.receipt_id}`);
+      // Abre la recepción que corresponde al botón seleccionado.
       button.onclick = () => detail(row.receipt_id);
     }
     $('status').textContent = rows.length ? `${rows.length} reportes recibidos` : 'Todavía no hay reportes recibidos.';
   } catch (e) { if(current === generation) $('status').textContent = `${e.message}. Pulse Actualizar para reintentar.`; }
 }
+/** Muestra la foto, la ubicación y el comprobante si el reporte seleccionado sigue vigente en la vista. */
 async function detail(id) {
   const current = generation;
   const request = ++detailRequest;
@@ -41,6 +47,7 @@ async function detail(id) {
     $('status').textContent = 'Detalle actualizado';
   } catch(e) { if(current === generation && request === detailRequest) $('status').textContent = `${e.message}. Seleccione nuevamente el reporte para reintentar.`; }
 }
+/** Valida la clave, comprueba que corresponda al portal y abre la bandeja autorizada. */
 $('access').onsubmit = async event => {
   event.preventDefault();
   const submit = $('access').querySelector('button');
@@ -67,4 +74,5 @@ $('access').onsubmit = async event => {
 };
 $('refresh').onclick = refresh;
 $('institution')?.addEventListener('change', refresh);
+/** Cierra el acceso, limpia la evidencia visible e invalida las consultas pendientes. */
 $('logout').onclick = () => { generation++; token = ''; $('reports').replaceChildren(); $('detail').replaceChildren(); $('detail').hidden = true; $('workspace').hidden = true; $('access').hidden = false; $('status').textContent = 'Sesión cerrada'; $('token').focus(); };

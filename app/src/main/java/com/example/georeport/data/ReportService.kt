@@ -19,31 +19,43 @@ class ReportService internal constructor(
     private val photos: PhotoStorage? = null
 ) {
     constructor(context: Context) : this(UserStore(context), ReportStore(context), PhotoStorage(context))
+    /** Devuelve el correo y rol asociados a la sesión local activa. */
     private fun identity() = checkNotNull(users.sessionIdentity()) { "Inicia sesión nuevamente" }
+    /** Lista los reportes que la cuenta actual está autorizada a consultar. */
     fun list(): List<Tracking> {
         val (email, role) = identity()
         return store.getAll().filter { ReportPolicy.canRead(role, email, it.userEmail) }.map { tracking(it) }
     }
 
+    /** Autoriza la exportación administrativa y consulta las atenciones de los últimos 30 días. */
     internal fun monthlyHandledReports(now: Long = System.currentTimeMillis()): List<HandledReport> {
         check(identity().second == Role.ADMINISTRADOR) { "No autorizado" }
         return store.handledReports(now - TimeUnit.DAYS.toMillis(30), now)
     }
+
+    /** Devuelve el registro filtrado para una sesión administrativa. */
+    internal fun reportRegister(selection: ReportRegisterSelection, now: Long): List<ReportRegisterEntry> {
+        check(identity().second == Role.ADMINISTRADOR) { "No autorizado" }
+        return selection.apply(store.reportRegister(), now)
+    }
+    /** Obtiene un reporte y comprueba si la sesión puede ver su contenido privado. */
     fun detail(id: String): Tracking {
         val (email, role) = identity()
         val report = store.find(id)
         check(report != null && ReportPolicy.canRead(role, email, report.userEmail)) { "Reporte no disponible para esta sesión" }
         return tracking(report)
     }
+    /** Combina el reporte con su estado, entidad y comprobante registrados en SQLite. */
     private fun tracking(report: IncidentReport): Tracking = store.database.readableDatabase.rawQuery(
         "SELECT state,institution,receipt,received_at FROM workflow WHERE report_key=?", arrayOf(report.id)
     ).use { c ->
         if (!c.moveToFirst()) Tracking(report, ReportState.ENVIADO, null, null, null)
         else Tracking(report, ReportState.valueOf(c.getString(0)), c.getString(1), c.getString(2), c.getString(3))
     }
-    /** Conserva el mismo identificador si debe reintentar el envío. */
+    /** Crea el reporte y confirma si se guardó, incluso cuando la sincronización queda pendiente. */
     fun create(report: IncidentReport): Boolean = createWithResult(report) != ReportSaveResult.FAILED
 
+    /** Guarda el reporte propio y distingue entre fallo local, guardado pendiente y sincronización exitosa. */
     fun createWithResult(report: IncidentReport): ReportSaveResult {
         val (email, role) = identity()
         check(role == Role.CIUDADANO && report.userEmail == email) { "No autorizado" }
@@ -57,6 +69,7 @@ class ReportService internal constructor(
             ReportSaveResult.SYNCED
         } else ReportSaveResult.LOCAL_ONLY
     }
+    /** Reconstruye el historial del reporte desde su creación y los cambios guardados. */
     fun events(id: String): List<ReportEvent> {
         val report = detail(id).report
         return listOf(ReportEvent("—", "ENVIADO", report.createdAt, report.userEmail, "Reporte ciudadano recibido")) +
@@ -83,6 +96,7 @@ class ReportService internal constructor(
         ModerationClient.connect(token, email, role.name)
         synchronize()
     }
+    /** Envía al servidor el reporte junto con su copia privada de la foto, si está disponible. */
     private fun upload(report: IncidentReport, secret: String) =
         ModerationClient.sync(report, photos?.resolve(report.photoPath), secret)
 
@@ -131,6 +145,7 @@ class ReportService internal constructor(
         }
     }
 
+    /** Recupera la evidencia autorizada del almacenamiento local o la descarga del servidor. */
     fun photoFile(report: IncidentReport): File? {
         val (email, role) = identity()
         check(ReportPolicy.canRead(role, email, report.userEmail)) { "Reporte no autorizado" }
@@ -175,6 +190,7 @@ class ReportService internal constructor(
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
     }
+    /** Valida y guarda una transición local junto con su evento de seguimiento en una transacción. */
     private fun change(id: String, next: ReportState, note: String, institution: String? = null, receipt: String? = null, receivedAt: String? = null) {
         val db = store.database.writableDatabase
         db.beginTransaction()
@@ -194,15 +210,18 @@ class ReportService internal constructor(
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
     }
+    /** Consulta el catálogo institucional para una sesión con rol administrador. */
     fun institutions(client: InstitutionGateway): List<Institution> {
         check(identity().second == Role.ADMINISTRADOR) { "No autorizado" }
         return client.institutions()
     }
+    /** Crea el cliente institucional usando la credencial de la sesión administrativa vigente. */
     fun institutionClient(context: Context): InstitutionClient {
         val (email, role) = identity()
         check(role == Role.ADMINISTRADOR) { "No autorizado" }
         return InstitutionClient(context, ModerationClient.sessionToken(email))
     }
+    /** Deriva un reporte aprobado y lo canaliza después de recibir un comprobante de la entidad. */
     fun send(id: String, institution: Institution, client: InstitutionGateway) = synchronized(sendLock) {
         check(identity().second == Role.ADMINISTRADOR) { "No autorizado" }
         val report = detail(id)
@@ -226,11 +245,13 @@ class ReportService internal constructor(
             throw e
         }
     }
+    /** Registra el destino, la fecha y el resultado de un intento de envío. */
     private fun attempt(id: String, institution: String, result: String) {
         store.database.writableDatabase.insertOrThrow("attempts", null, ContentValues().apply {
             put("report_key", id); put("institution", institution); put("at", System.currentTimeMillis()); put("result", result)
         })
     }
+    /** Devuelve la secuencia de intentos de derivación para el detalle administrativo. */
     fun attempts(id: String): List<String> {
         check(identity().second == Role.ADMINISTRADOR)
         detail(id)
@@ -238,6 +259,7 @@ class ReportService internal constructor(
             buildList { while(c.moveToNext()) add("${java.util.Date(c.getLong(0))} · ${c.getString(1)} · ${c.getString(2)}") }
         }
     }
+    /** Combina reportes propios y compartidos dentro del radio, ordenados por distancia. */
     fun nearby(latitude: Double, longitude: Double, radius: Int): List<NearbyIncident> {
         val (email, _) = identity()
         require(GeoProjection.validCoordinates(latitude, longitude)) { "Ubicación no válida" }
@@ -249,6 +271,7 @@ class ReportService internal constructor(
         return (own + shared).distinctBy { it.incident.id }
             .sortedWith(compareBy<NearbyIncident> { it.position.distance }.thenBy { it.incident.id }).take(20)
     }
+    /** Construye las fichas cercanas del autor con reportes aprobados o canalizados y coordenadas válidas. */
     private fun ownApprovedIncidents(email: String): List<PublicIncident> = store.getAll()
         .filter { it.userEmail == email }
         .mapNotNull { report ->
@@ -262,7 +285,7 @@ class ReportService internal constructor(
                 report.locationConfirmed, isOwn = true)
         }
 
-    /** Recheck ownership and approval when opening a nearby marker. */
+    /** Comprueba la propiedad y el estado del reporte antes de abrir su ficha cercana. */
     fun nearbyDetail(id: String): PublicIncident {
         val (email, _) = identity()
         return ownApprovedIncidents(email).firstOrNull { it.id == id }
@@ -270,16 +293,19 @@ class ReportService internal constructor(
     }
     /** Devuelve únicamente información pública para elegir manualmente sin sensores ni GPS. */
     fun sharedIncidents(): List<PublicIncident> { identity(); return NearbySource(store).available() }
+    /** Obtiene una ficha pública después de comprobar que existe sesión. */
     fun sharedDetail(id: String): PublicIncident {
         identity()
         return NearbySource(store).detail(id)
     }
+    /** Comprueba el acceso del administrador o del propietario al detalle privado. */
     fun canReadPrivateDetail(id: String): Boolean {
         val (email, role) = identity()
         return store.database.readableDatabase.rawQuery("SELECT payload FROM reports WHERE report_key=?", arrayOf(id)).use { c ->
             c.moveToFirst() && ReportPolicy.canRead(role, email, org.json.JSONObject(c.getString(0)).optString("user_email"))
         }
     }
+    /** Lee la autorización de publicación y el resumen público de un reporte. */
     fun visibility(id: String): SharedVisibility {
         check(identity().second == Role.ADMINISTRADOR) { "No autorizado" }
         detail(id)
@@ -287,6 +313,7 @@ class ReportService internal constructor(
             if(c.moveToFirst()) SharedVisibility(c.getInt(0)==1,c.getString(1)) else SharedVisibility(false, "")
         }
     }
+    /** Activa o retira la publicación local en realidad aumentada con las validaciones de estado y ubicación. */
     fun setSharedVisibility(id: String, enabled: Boolean, publicDescription: String = "") {
         val db = store.database.writableDatabase
         db.beginTransaction()

@@ -37,10 +37,12 @@ INSTITUTIONS = [
 MAX_BODY = 30 * 1024 * 1024
 
 class ApiError(Exception):
+    # Guarda el estado HTTP y el mensaje público de un error de la API institucional.
     def __init__(self, status, message):
         self.status, self.message = status, message
 
 class Repository:
+    # Inicializa el registro de recepciones y su restricción de unicidad por reporte y entidad.
     def __init__(self, path):
         self.path = str(path)
         with self.connect() as db:
@@ -49,8 +51,10 @@ class Repository:
                 report_id TEXT NOT NULL, institution TEXT NOT NULL,
                 payload TEXT NOT NULL, digest TEXT NOT NULL,
                 UNIQUE(report_id, institution))''')
+    # Abre una conexión al almacenamiento de recepciones institucionales.
     def connect(self):
         return connect(self.path)
+    # Valida el reporte y su destino y guarda o recupera el comprobante de recepción.
     def receive(self, data, key):
         required = ('report_id', 'category', 'description', 'location', 'created_at', 'photo', 'institution')
         if not isinstance(data, dict) or any(k not in data for k in required):
@@ -105,10 +109,12 @@ class Repository:
             receipt, at = str(uuid4()), datetime.now(timezone.utc).isoformat()
             db.execute('INSERT INTO received VALUES (?,?,?,?,?,?)', (receipt, at, data['report_id'], data['institution'], payload, digest))
             return {'receipt_id': receipt, 'received_at': at}, True
+    # Lista las recepciones recientes de la entidad y omite la evidencia del resumen.
     def list(self, institution):
         with self.connect() as db:
             rows = db.execute('SELECT receipt,received_at,payload FROM received WHERE institution=? ORDER BY received_at DESC LIMIT 500', (institution,)).fetchall()
         return [dict(receipt_id=r[0], received_at=r[1], **{k:v for k,v in json.loads(r[2]).items() if k != 'photo'}) for r in rows]
+    # Obtiene la recepción, con su evidencia, si el comprobante pertenece a la entidad autenticada.
     def detail(self, receipt, institution):
         with self.connect() as db:
             row = db.execute('SELECT received_at,payload FROM received WHERE receipt=? AND institution=?', (receipt, institution)).fetchone()
@@ -122,8 +128,10 @@ def handler(repository, integration_token, portal_tokens):
     moderation = Moderation(repository.path)
     trusted_proxy = os.environ.get('GEOREPORT_TRUSTED_PROXY')
     class Handler(BaseHTTPRequestHandler):
+        # Desactiva el registro de solicitudes para proteger las credenciales y la evidencia.
         def log_message(self, *_):
             pass # Do not log credentials or citizen evidence.
+        # Envía una respuesta HTTP JSON o un recurso estático con las cabeceras correspondientes.
         def reply(self, status, value, content_type='application/json; charset=utf-8'):
             raw = json.dumps(value, ensure_ascii=False).encode() if content_type.startswith('application/json') else value
             self.send_response(status)
@@ -135,6 +143,7 @@ def handler(repository, integration_token, portal_tokens):
             self.send_header('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'")
             self.end_headers()
             self.wfile.write(raw)
+        # Resuelve la dirección del cliente usando una cabecera reenviada solo si el proxy está autorizado.
         def client_ip(self):
             peer = self.client_address[0]
             forwarded = self.headers.get('X-Real-IP')
@@ -144,6 +153,7 @@ def handler(repository, integration_token, portal_tokens):
                 except ValueError:
                     pass
             return peer
+        # Autoriza la cuenta administrativa o la credencial institucional y devuelve el alcance correspondiente.
         def auth(self):
             token = self.headers.get('Authorization', '').removeprefix('Bearer ')
             if hmac.compare_digest(token, integration_token):

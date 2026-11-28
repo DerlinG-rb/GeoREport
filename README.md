@@ -37,10 +37,16 @@ La clave se escribe en el navegador, al abrir la bandeja de la institución. Par
 
 1. Como ciudadano, registra una incidencia de **Inundaciones** con una fotografía, una descripción y un punto en el mapa. Comprueba que se haya sincronizado.
 2. Como administrador, abre el reporte en **Reportes**, pulsa **Iniciar revisión** y luego **Aprobar reporte**.
-3. En el detalle aprobado, pulsa **Enviar a institución simulada**, elige **Gestión de Riesgos — DEMOSTRACIÓN** y confirma. GeoREport muestra el comprobante cuando recibe la confirmación de la entidad.
+3. En el detalle aprobado, pulsa **Enviar a institución**, elige **Gestión de Riesgos** y confirma. GeoREport muestra el comprobante cuando recibe la confirmación de la entidad.
 4. Abre el [portal local de Gestión de Riesgos](http://localhost:8080/gestion-de-riesgos/) en el navegador, entra con la clave configurada y selecciona el reporte. Si la bandeja ya estaba abierta, pulsa **Actualizar**. El detalle muestra la fotografía, la descripción, las coordenadas, la fecha y el comprobante.
 
 Gestión de Riesgos también admite deslizamientos, árboles o ramas peligrosas, cables o postes dañados y obstáculos en vías o aceras. La aprobación habilita la derivación. El portal recibe el reporte cuando el administrador confirma el envío a esa entidad.
+
+Para descargar el registro de atención, abre **Documentos** en la barra inferior del administrador, pulsa **Descargar registro mensual** y guarda el archivo CSV desde el selector de Android. Incluye una fila por reporte aprobado, descartado, derivado o resuelto durante los últimos 30 días, según el historial disponible en la app.
+
+Para guardar el registro en PDF, abre **Documentos** y pulsa **Emitir documento PDF**. Elige **Todos los reportes**, **Atendidos**, **Aceptados**, **Rechazados** o **No atendidos**. Puedes limitar el período a los últimos 30 días. Pulsa **Guardar PDF** y elige la ubicación en Android.
+
+El grupo **Atendidos** reúne los aceptados y rechazados. **Aceptados** incluye aprobados, derivados y resueltos. **No atendidos** incluye enviados y en revisión. El período usa la última atención cuando existe y la fecha de registro para los demás. El PDF se genera con el historial disponible en la app.
 
 ## Ejecutar la app desde Android Studio
 

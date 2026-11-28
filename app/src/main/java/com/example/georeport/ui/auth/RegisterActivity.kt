@@ -24,6 +24,7 @@ class RegisterActivity : AppCompatActivity() {
     private lateinit var binding: ActivityRegisterBinding
     private lateinit var userStore: UserStore
 
+    /** Inicializa el formulario de registro y prepara sus acciones. */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityRegisterBinding.inflate(layoutInflater)
@@ -123,6 +124,7 @@ class RegisterActivity : AppCompatActivity() {
         }
     }
 
+    /** Traduce errores de registro o conexión en indicaciones para corregir el formulario. */
     private fun registrationFeedback(error: Exception): String {
         if (error is ServerException && error.status == 400) {
             return error.profileValidationFeedback() ?: when (error.message) {

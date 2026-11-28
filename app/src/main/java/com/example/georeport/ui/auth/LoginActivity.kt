@@ -48,6 +48,7 @@ class LoginActivity : AppCompatActivity() {
         }
     }
 
+    /** Prepara la pantalla de acceso, recupera una sesión vigente y abre el registro cuando se solicita. */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -70,6 +71,7 @@ class LoginActivity : AppCompatActivity() {
         }
     }
 
+    /** Conecta los botones de registro, inicio de sesión y recuperación de contraseña. */
     private fun setupListeners() {
         binding.tvGoToRegister.setOnClickListener {
             registerLauncher.launch(Intent(this, RegisterActivity::class.java))
@@ -84,6 +86,7 @@ class LoginActivity : AppCompatActivity() {
         }
     }
 
+    /** Abre el diálogo para pedir un código por correo o usar uno recibido. */
     private fun showPasswordRecovery() {
         val recovery = DialogPasswordRecoveryBinding.inflate(layoutInflater)
         recovery.recoveryEmail.setText(binding.etEmail.text?.toString()?.trim().orEmpty())
@@ -98,6 +101,7 @@ class LoginActivity : AppCompatActivity() {
             val send = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
             val cancel = dialog.getButton(DialogInterface.BUTTON_NEGATIVE)
             val haveCode = dialog.getButton(DialogInterface.BUTTON_NEUTRAL)
+            /** Valida el correo del diálogo y muestra el error junto al campo si es necesario. */
             fun recoveryEmail(): String? {
                 val email = recovery.recoveryEmail.text?.toString()?.trim().orEmpty()
                 if (!AuthValidator.isValidEmail(email)) {
@@ -147,6 +151,7 @@ class LoginActivity : AppCompatActivity() {
         dialog.show()
     }
 
+    /** Recibe el código y la contraseña nueva, valida la confirmación y envía el cambio al servidor. */
     private fun showPasswordResetCode(email: String, requested: Boolean) {
         val form = DialogPasswordResetCodeBinding.inflate(layoutInflater)
         form.resetInstructions.text = getString(
@@ -221,6 +226,7 @@ class LoginActivity : AppCompatActivity() {
         dialog.show()
     }
 
+    /** Valida las credenciales, inicia la sesión en el servidor y abre la pantalla del rol correspondiente. */
     private fun attemptLogin() {
         val email = binding.etEmail.text?.toString()?.trim().orEmpty()
         val password = binding.etPassword.text?.toString().orEmpty()

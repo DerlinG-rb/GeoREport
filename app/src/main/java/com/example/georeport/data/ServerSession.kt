@@ -14,6 +14,7 @@ import javax.crypto.spec.GCMParameterSpec
 /** Sesión cifrada con una clave no exportable del dispositivo; nunca guarda la contraseña. */
 internal class ServerSession(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("georeport_server_session", Context.MODE_PRIVATE)
+    /** Obtiene o genera la clave AES de Android Keystore que protege la sesión local. */
     private fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (store.getKey("georeport_server_session", null) as? SecretKey)?.let { return it }
@@ -22,12 +23,14 @@ internal class ServerSession(context: Context) {
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
         }.generateKey()
     }
+    /** Cifra la sesión y guarda el resultado con su vector de inicialización. */
     fun save(value: JSONObject) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
         val encrypted = cipher.doFinal(value.toString().toByteArray(Charsets.UTF_8))
         check(prefs.edit().putString("iv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
             .putString("value", Base64.encodeToString(encrypted, Base64.NO_WRAP)).commit()) { "No se pudo guardar la sesión" }
     }
+    /** Descifra y recupera la sesión si la copia local es válida. */
     fun load(): JSONObject? = runCatching {
         val value = prefs.getString("value", null) ?: return null
         val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
@@ -35,5 +38,6 @@ internal class ServerSession(context: Context) {
         }
         JSONObject(String(cipher.doFinal(Base64.decode(value, Base64.NO_WRAP)), Charsets.UTF_8))
     }.getOrNull()
+    /** Elimina la sesión cifrada guardada en las preferencias privadas. */
     fun clear() { prefs.edit().clear().commit() }
 }

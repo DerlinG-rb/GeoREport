@@ -193,7 +193,7 @@ class NearbyActivity : AppCompatActivity(), SensorEventListener, LocationListene
             override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
         }
     }
-    /** Conserva la selección y los filtros al recrear la pantalla. */
+    /** Conserva el radio elegido y si ya se solicitaron permisos al recrear la pantalla. */
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState); outState.putInt("radius", radius); outState.putBoolean("permissions", permissionRequested)
     }
@@ -278,6 +278,7 @@ class NearbyActivity : AppCompatActivity(), SensorEventListener, LocationListene
     override fun onProviderEnabled(provider: String) { startResources() }
     /** Mantiene compatibilidad con el callback antiguo de ubicación. */
     @Deprecated("Legacy callback") override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+    /** Obtiene una lectura reciente con precisión suficiente para dibujar marcadores. */
     private fun goodPosition(): Location? = position?.takeIf {
         it.hasAccuracy() && it.accuracy.isFinite() && it.accuracy in 0f..50f &&
             (SystemClock.elapsedRealtimeNanos() - it.elapsedRealtimeNanos) in 0..60_000_000_000L

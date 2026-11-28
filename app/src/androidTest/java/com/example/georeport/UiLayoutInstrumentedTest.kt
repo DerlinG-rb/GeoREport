@@ -8,6 +8,10 @@ import android.view.LayoutInflater
 import android.view.View
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.example.georeport.ui.common.DOCUMENTS_TAB
+import com.example.georeport.ui.common.reportNavigation
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -17,6 +21,23 @@ import java.io.File
 /** Inflate the actual XML with M3 and exercise compact, large-text and tablet layouts. */
 @RunWith(AndroidJUnit4::class)
 class UiLayoutInstrumentedTest {
+    @Test fun documentsTabAppearsOnlyForAdministrators() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            val context = ContextThemeWrapper(instrumentation.targetContext, R.style.Theme_GeoREport)
+            var opened = 0
+            val admin = context.reportNavigation(true, 1) { opened = it }
+            assertEquals(listOf("Reportes", "Envíos", "Documentos", "Cuenta"),
+                (0 until admin.menu.size()).map { admin.menu.getItem(it).title.toString() })
+            admin.selectedItemId = DOCUMENTS_TAB
+            assertEquals(DOCUMENTS_TAB, opened)
+            val documents = context.reportNavigation(true, DOCUMENTS_TAB) { }
+            assertEquals(DOCUMENTS_TAB, documents.selectedItemId)
+            val citizen = context.reportNavigation(false, 1) { }
+            assertNull(citizen.menu.findItem(DOCUMENTS_TAB))
+        }
+    }
+
     @Test fun formsInflateAndMeasureAcrossScreenSizes() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.runOnMainSync {

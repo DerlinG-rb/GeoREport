@@ -86,7 +86,7 @@ La API institucional acepta la sesión administrativa o la credencial de integra
 2. Use evidencia de una incidencia real, una descripción correcta y su ubicación verificada. Los datos sintéticos se reservan para pruebas automatizadas aisladas; no los introduzca como datos de ejecución.
 3. Revise Mi historial y cierre sesión. Entre como administrador y vea el panel directamente.
 4. Abra el reporte, pulse Iniciar revisión y luego Aprobar; alternativamente Rechazar exige motivo y confirmación.
-5. En un APROBADO, pulse **Enviar a institución simulada**, elija una entidad compatible y confirme. Abra su portal en el navegador y entre con la clave institucional para consultar la copia de la imagen, la ubicación, la descripción y el comprobante.
+5. En un APROBADO, pulse **Enviar a institución**, elija **Gestión de Riesgos** y confirme si la categoría es compatible. Abra su portal en el navegador y entre con la clave institucional para consultar la copia de la imagen, la ubicación, la descripción y el comprobante.
 6. Detenga el servicio y pruebe con otro aprobado: debe conservar APROBADO, registrar el error y permitir reintento. Reinicie con la misma base. Los reintentos de recepción están cubiertos también por pruebas HTTP concurrentes y de timeout.
 7. Un CANALIZADO puede marcarse RESUELTO. Vuelva como ciudadano: detalle y línea de tiempo incluyen estados, motivo, institución y comprobante. Otro ciudadano no debe poder leer ese historial.
 

@@ -38,9 +38,11 @@ internal data class ReportFilterSelection(
     val activeCount: Int get() = listOf(state != null, category != null, ageDays != 0).count { it }
 }
 
+/** Devuelve la etiqueta de estado que usa la lista de filtros. */
 internal fun ReportState.reportFilterLabel() =
     if (this == ReportState.CANALIZADO) "Derivado a la institución" else displayLabel()
 
+/** Expresa el período de búsqueda o indica que se aceptan todas las fechas. */
 internal fun reportDateFilterLabel(days: Int) = if (days == 0) "Cualquier fecha" else "Últimos $days días"
 
 internal class ReportFiltersSheet(
@@ -116,6 +118,7 @@ internal class ReportFiltersSheet(
         )
     }
 
+    /** Añade el encabezado del panel con su título y botón para cerrarlo. */
     private fun addHeader(form: LinearLayout) {
         form.addView(View(context).apply {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -145,6 +148,7 @@ internal class ReportFiltersSheet(
 
     private data class FilterOption<out T>(val value: T, val label: String, val description: String? = null)
 
+    /** Añade una etiqueta y un selector cuyo texto cambia con la opción elegida. */
     private fun <T> addField(
         form: LinearLayout,
         label: String,
@@ -185,6 +189,7 @@ internal class ReportFiltersSheet(
         return field
     }
 
+    /** Crea un botón con el estilo y las dimensiones del panel de filtros. */
     private fun sheetButton(title: String) = MaterialButton(context).apply {
         text = title
         insetTop = 0
@@ -195,6 +200,7 @@ internal class ReportFiltersSheet(
         setSingleLine(false)
     }
 
+    /** Abre las opciones disponibles y sitúa la lista cerca de la selección vigente. */
     private fun <T> showOptions(
         title: String,
         options: List<FilterOption<T>>,
@@ -227,6 +233,7 @@ internal class ReportFiltersSheet(
         picker.show()
     }
 
+    /** Construye una opción accesible con su descripción y el indicador de selección. */
     private fun optionRow(option: FilterOption<*>, selected: Boolean) = LinearLayout(context).apply {
         minimumHeight = context.dp(48)
         gravity = Gravity.CENTER_VERTICAL
@@ -266,6 +273,7 @@ internal class ReportFiltersSheet(
         }, LinearLayout.LayoutParams(context.dp(24), context.dp(24)).apply { marginStart = context.dp(8) })
     }
 
+    /** Explica los estados de aprobación y derivación dentro del selector. */
     private fun stateDescription(state: ReportState) = when (state) {
         ReportState.APROBADO -> "Pendiente de derivación."
         ReportState.CANALIZADO -> "Recepción confirmada por la institución."

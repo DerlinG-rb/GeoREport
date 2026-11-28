@@ -112,4 +112,41 @@ class WorkflowInstrumentedTest {
             ReportStore.Database(c).use { db -> assertEquals(key,ReportStore(db).getAll().single().id) }
         } finally { cleanup(c) }
     }
+
+    @Test fun monthlyRegisterUsesAttentionDatesAndRequiresAdmin() {
+        val context = isolated()
+        val users = UserStore(context)
+        val now = 1_800_000_000_000L
+        val cutoff = now - java.util.concurrent.TimeUnit.DAYS.toMillis(30)
+        try {
+            admin(context, users)
+            assertTrue(users.register("Ciudadano de prueba", "a@demo.test", "", "password-test"))
+            ReportStore.Database(context).use { database ->
+                val store = ReportStore(database)
+                val service = ReportService(users, store)
+                fun addReport(ticket: Int, state: ReportState, vararg events: Pair<ReportState, Long>) {
+                    val report = report("a@demo.test").copy(ticket = ticket, createdAt = cutoff - 100)
+                    assertTrue(store.save(report))
+                    val db = database.writableDatabase
+                    db.execSQL("UPDATE workflow SET state=? WHERE report_key=?", arrayOf(state.name, report.id))
+                    for ((next, at) in events) {
+                        db.execSQL("INSERT INTO events(report_key,new_state,at) VALUES (?,?,?)",
+                            arrayOf<Any>(report.id, next.name, at))
+                    }
+                }
+                addReport(12345, ReportState.RESUELTO, ReportState.APROBADO to cutoff, ReportState.RESUELTO to now)
+                addReport(12346, ReportState.RECHAZADO, ReportState.RECHAZADO to cutoff)
+                addReport(12347, ReportState.APROBADO, ReportState.APROBADO to (cutoff - 1))
+                addReport(12348, ReportState.EN_VALIDACION, ReportState.EN_VALIDACION to now)
+                addReport(12349, ReportState.APROBADO, ReportState.APROBADO to (now + 1))
+                users.saveSession("a@demo.test")
+                assertThrows(IllegalStateException::class.java) { service.monthlyHandledReports(now) }
+                users.saveSession("admin@demo.test")
+                val reports = service.monthlyHandledReports(now)
+                assertEquals(listOf("GR-12345", "GR-12346"), reports.map { it.code })
+                assertEquals(listOf(now, cutoff), reports.map { it.handledAt })
+                assertEquals(ReportState.RESUELTO, reports.first().state)
+            }
+        } finally { cleanup(context) }
+    }
 }

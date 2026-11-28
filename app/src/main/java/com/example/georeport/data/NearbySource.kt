@@ -20,6 +20,7 @@ internal class NearbySource(private val store: ReportStore) {
         WHERE v.enabled=1 AND w.state IN ('APROBADO','CANALIZADO')
         AND length(trim(v.public_description))>0
     """.trimIndent()
+    /** Lee la proyección pública en SQLite y construye fichas a partir de coordenadas válidas. */
     private fun read(where: String, args: Array<String>): List<PublicIncident> =
         store.database.readableDatabase.rawQuery(projection + where, args).use { c ->
             buildList {
@@ -34,7 +35,7 @@ internal class NearbySource(private val store: ReportStore) {
     /** Consulta todas las incidencias autorizadas para selección manual sin ubicación disponible. */
     fun available(): List<PublicIncident> = read(" ORDER BY l.created_at DESC", emptyArray())
 
-    /** Calcula cercanía sin descartar por distancia reportes que podrían estar en el centro de la cámara. */
+    /** Busca por rectángulo geográfico en SQLite y filtra los resultados por distancia real al centro. */
     fun nearby(lat: Double, lon: Double, radius: Int): List<NearbyIncident> {
         require(radius in listOf(100, 500, 1000)) { "Radio no válido" }
         val b = GeoProjection.bounds(lat, lon, radius)
@@ -43,6 +44,7 @@ internal class NearbySource(private val store: ReportStore) {
             .map { NearbyIncident(it, GeoProjection.relative(lat, lon, it.latitude, it.longitude)) }
             .filter { it.position.distance <= radius }.sortedWith(compareBy<NearbyIncident> { it.position.distance }.thenBy { it.incident.id })
     }
+    /** Devuelve la ficha pública de un reporte que aún tiene autorización de consulta. */
     fun detail(id: String): PublicIncident = read(" AND l.report_key=?", arrayOf(id)).singleOrNull()
         ?: error("La incidencia ya no está disponible para consulta compartida")
 }

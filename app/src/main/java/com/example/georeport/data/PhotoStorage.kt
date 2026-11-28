@@ -16,12 +16,14 @@ class PhotoStorage(context: Context) {
     private val context = context.applicationContext
     private val directory = File(this.context.filesDir, "report_photos")
 
+    /** Resuelve una ruta si apunta a un archivo existente dentro del directorio privado de evidencias. */
     fun resolve(path: String?): File? {
         if (path == null) return null
         val file = File(path).canonicalFile
         return file.takeIf { it.parentFile == directory.canonicalFile && it.isFile }
     }
 
+    /** Recupera la foto remota mediante un archivo temporal validado y reutiliza la copia ya descargada. */
     internal fun restore(reportId: String, download: (File) -> Unit): File {
         require(reportId.matches(Regex("[A-Za-z0-9_-]{1,100}")))
         val target = File(directory, "server_$reportId.image")
@@ -40,6 +42,7 @@ class PhotoStorage(context: Context) {
         }
     }
 
+    /** Copia una imagen del selector a almacenamiento privado, valida su tamaño y limpia archivos incompletos. */
     suspend fun import(uri: Uri): File {
         require(uri.scheme == "content") { "Unsupported image source" }
         if (!directory.isDirectory && !directory.mkdirs()) throw IOException("Storage unavailable")
@@ -83,6 +86,7 @@ class PhotoStorage(context: Context) {
         }
     }
 
+    /** Decodifica una vista reducida y corrige su orientación según los metadatos EXIF. */
     fun preview(file: File, maxEdge: Int = 1280): Bitmap {
         require(maxEdge > 0)
         val options = dimensions(file)
@@ -121,6 +125,7 @@ class PhotoStorage(context: Context) {
             .also { if (it !== bitmap) bitmap.recycle() }
     }
 
+    /** Lee las dimensiones de la imagen y descarta archivos inválidos o demasiado grandes. */
     private fun dimensions(file: File): BitmapFactory.Options {
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.absolutePath, options)

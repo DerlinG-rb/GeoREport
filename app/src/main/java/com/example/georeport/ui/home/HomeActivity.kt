@@ -16,6 +16,7 @@ import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.util.Log
 import android.view.MotionEvent
 import android.view.View
@@ -50,6 +51,9 @@ import com.example.georeport.data.ReportSaveResult
 import com.example.georeport.data.ReportStore
 import com.example.georeport.data.UserStore
 import com.example.georeport.databinding.ActivityHomeBinding
+import com.example.georeport.domain.Role
+import com.example.georeport.notifications.ApprovalInbox
+import com.example.georeport.notifications.ApprovalNotificationJob
 import com.example.georeport.ui.auth.LoginActivity
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationServices
@@ -83,6 +87,7 @@ class HomeActivity : AppCompatActivity() {
     private lateinit var binding: ActivityHomeBinding
     private lateinit var userStore: UserStore
     private lateinit var reportStore: ReportStore
+    private val approvalInbox by lazy { ApprovalInbox(this) }
 
     // Evidencia fotográfica
     private var selectedImageUri: Uri? = null
@@ -136,17 +141,23 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
-    // Launcher para permisos de ubicación GPS
-    private val requestLocationPermissionLauncher = registerForActivityResult(
+    // Solicita ubicación y, en el primer acceso, los avisos de aprobación.
+    private val requestHomePermissions = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
-        val fineGranted = permissions[Manifest.permission.ACCESS_FINE_LOCATION] ?: false
-        val coarseGranted = permissions[Manifest.permission.ACCESS_COARSE_LOCATION] ?: false
-        if (fineGranted || coarseGranted) {
-            enableUserLocationOverlay()
-            fetchRealGpsLocation(centerMap = true)
-        } else {
-            showHomeFeedback(R.string.gps_permission_required, FeedbackTone.WARNING)
+        if (Manifest.permission.ACCESS_FINE_LOCATION in permissions || Manifest.permission.ACCESS_COARSE_LOCATION in permissions) {
+            if (hasLocationPermission()) {
+                enableUserLocationOverlay()
+                fetchRealGpsLocation(centerMap = true)
+            } else {
+                showHomeFeedback(R.string.gps_permission_required, FeedbackTone.WARNING)
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            permissions[Manifest.permission.POST_NOTIFICATIONS] == true
+        ) {
+            ApprovalNotificationJob.schedule(this)
+            lifecycleScope.launch { refreshNotifications() }
         }
     }
 
@@ -154,6 +165,7 @@ class HomeActivity : AppCompatActivity() {
         com.example.georeport.domain.IncidentTypes.names
     }
 
+    /** Prepara la pantalla ciudadana, restaura el formulario y configura el mapa y las acciones. */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -256,6 +268,7 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
+    /** Guarda la etapa, la evidencia y los datos del formulario para recrear la pantalla. */
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString("report_stage", stage.name)
@@ -273,6 +286,7 @@ class HomeActivity : AppCompatActivity() {
     private var stage = Stage.HOME
     private var keyboardVisible = false
 
+    /** Ajusta la distribución de los botones de evidencia al espacio disponible. */
     private fun adaptPhotoActions(row: LinearLayout, stack: Boolean) {
         val orientation = if (stack) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
         for (index in 0 until row.childCount) {
@@ -291,12 +305,14 @@ class HomeActivity : AppCompatActivity() {
         if (row.orientation != orientation) row.orientation = orientation
     }
 
+    /** Configura la navegación y el recorrido entre inicio, captura, revisión y envío. */
     private fun setupReportFlow(state: Bundle?) {
         binding.bottomBar.addView(reportNavigation(false, 1) {
             if (it == 2) binding.btnHistory.performClick() else binding.btnProfile.performClick()
         })
         binding.btnStartReport.setOnClickListener { showStage(Stage.CAPTURE) }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            /** Retrocede una etapa del formulario y respeta un guardado en curso. */
             override fun handleOnBackPressed() {
                 if (savingReport) return
                 when (stage) {
@@ -311,6 +327,7 @@ class HomeActivity : AppCompatActivity() {
         showStage(if (restored == Stage.SEND) Stage.REVIEW else restored)
     }
 
+    /** Muestra los campos y el progreso que corresponden a la etapa actual. */
     private fun showStage(next: Stage) {
         stage = next
         val dashboard = next == Stage.HOME
@@ -355,6 +372,7 @@ class HomeActivity : AppCompatActivity() {
         binding.homeScrollView.post { binding.homeScrollView.scrollTo(0, 0) }
     }
 
+    /** Construye el resumen de la incidencia para revisarla antes de confirmar el envío. */
     private fun confirmReport() {
         binding.confirmation.removeAllViews()
         binding.confirmation.addView(designText("Confirma tu reporte", 26f))
@@ -375,6 +393,7 @@ class HomeActivity : AppCompatActivity() {
         showStage(Stage.SEND)
     }
 
+    /** Muestra el nombre de la cuenta en la cabecera del inicio ciudadano. */
     private fun setupUserHeader() {
         val sessionEmail = userStore.getSessionEmail()
         val userEmail = intent.getStringExtra(EXTRA_USER_EMAIL)
@@ -409,10 +428,12 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
+    /** Obtiene el proveedor de ubicación de Google Play Services. */
     private fun setupLocationClient() {
         fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
     }
 
+    /** Configura el mapa, las teselas y el marcador que representa el lugar de la incidencia. */
     @SuppressLint("ClickableViewAccessibility")
     private fun setupOpenStreetMap() {
         binding.mapView.apply {
@@ -452,11 +473,13 @@ class HomeActivity : AppCompatActivity() {
 
         // Receptor de eventos de toque para seleccionar ubicación del incidente en el mapa
         val mapEventsReceiver = object : MapEventsReceiver {
+            /** Selecciona como lugar de la incidencia el punto que se toca en el mapa. */
             override fun singleTapConfirmedHelper(p: GeoPoint): Boolean {
                 updateIncidentLocation(p)
                 return true
             }
 
+            /** Selecciona como lugar de la incidencia el punto de una pulsación larga. */
             override fun longPressHelper(p: GeoPoint): Boolean {
                 updateIncidentLocation(p)
                 return true
@@ -474,8 +497,11 @@ class HomeActivity : AppCompatActivity() {
             isDraggable = true
             setVisible(false) // Se hace visible cuando se fije un punto
             setOnMarkerDragListener(object : Marker.OnMarkerDragListener {
+                /** Deja el seguimiento visual del arrastre al mapa hasta que se fija el punto. */
                 override fun onMarkerDrag(marker: Marker?) {}
+                /** Permite iniciar el arrastre del marcador sin modificar todavía el formulario. */
                 override fun onMarkerDragStart(marker: Marker?) {}
+                /** Guarda el nuevo punto de la incidencia cuando termina el arrastre del marcador. */
                 override fun onMarkerDragEnd(marker: Marker?) {
                     marker?.position?.let { updateIncidentLocation(it) }
                 }
@@ -487,6 +513,7 @@ class HomeActivity : AppCompatActivity() {
         checkLocationPermissionAndInit()
     }
 
+    /** Convierte el recurso gráfico del marcador en una imagen utilizable en el mapa. */
     private fun getMarkerBitmapDrawable(drawableId: Int): BitmapDrawable {
         val drawable = ContextCompat.getDrawable(this, drawableId)
         if (drawable is BitmapDrawable) {
@@ -501,20 +528,29 @@ class HomeActivity : AppCompatActivity() {
         return BitmapDrawable(resources, bitmap)
     }
 
+    /** Solicita los permisos iniciales e inicia el mapa si el acceso a la ubicación ya está concedido. */
     private fun checkLocationPermissionAndInit() {
+        val permissions = mutableListOf<String>()
         if (hasLocationPermission()) {
             enableUserLocationOverlay()
             fetchRealGpsLocation(centerMap = true)
         } else {
-            requestLocationPermissionLauncher.launch(
-                arrayOf(
-                    Manifest.permission.ACCESS_FINE_LOCATION,
-                    Manifest.permission.ACCESS_COARSE_LOCATION
-                )
-            )
+            permissions += Manifest.permission.ACCESS_FINE_LOCATION
+            permissions += Manifest.permission.ACCESS_COARSE_LOCATION
         }
+        val settings = getPreferences(Context.MODE_PRIVATE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            userStore.sessionIdentity()?.second == Role.CIUDADANO &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+            !settings.getBoolean("approvalPermissionRequested", false)
+        ) {
+            permissions += Manifest.permission.POST_NOTIFICATIONS
+            settings.edit().putBoolean("approvalPermissionRequested", true).apply()
+        }
+        if (permissions.isNotEmpty()) requestHomePermissions.launch(permissions.toTypedArray())
     }
 
+    /** Comprueba si Android concedió ubicación precisa o aproximada. */
     private fun hasLocationPermission(): Boolean {
         val fine = ContextCompat.checkSelfPermission(
             this,
@@ -527,6 +563,7 @@ class HomeActivity : AppCompatActivity() {
         return fine || coarse
     }
 
+    /** Crea o reactiva la capa que muestra la posición del teléfono en el mapa. */
     @SuppressLint("MissingPermission")
     private fun enableUserLocationOverlay() {
         if (!hasLocationPermission()) return
@@ -546,10 +583,11 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
+    /** Solicita una posición actual de alta precisión y la aplica al mapa según la acción del usuario. */
     @SuppressLint("MissingPermission")
     private fun fetchRealGpsLocation(centerMap: Boolean, updateIncidentPoint: Boolean = true) {
         if (!hasLocationPermission()) {
-            requestLocationPermissionLauncher.launch(
+            requestHomePermissions.launch(
                 arrayOf(
                     Manifest.permission.ACCESS_FINE_LOCATION,
                     Manifest.permission.ACCESS_COARSE_LOCATION
@@ -594,6 +632,7 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
+    /** Intenta usar la última posición disponible si falla la lectura actual. */
     @SuppressLint("MissingPermission")
     private fun fallbackToLastLocation(centerMap: Boolean, updateIncidentPoint: Boolean = true) {
         if (!hasLocationPermission()) return
@@ -620,6 +659,7 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
+    /** Actualiza la pantalla cuando el dispositivo no devuelve una posición. */
     private fun onLocationUnavailable() {
         checkGpsProviderEnabled()
         if (selectedIncidentPoint != null) {
@@ -634,6 +674,7 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
+    /** Avisa si el usuario debe habilitar el proveedor de GPS. */
     private fun checkGpsProviderEnabled() {
         val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
         val isGpsEnabled = lm.isProviderEnabled(LocationManager.GPS_PROVIDER)
@@ -642,6 +683,7 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
+    /** Actualiza la indicación del mapa según la etapa del reporte y la ubicación disponible. */
     private fun updateMapLabel() {
         binding.tvMapInstruction.text = when {
             stage != Stage.HOME -> getString(R.string.map_instruction)
@@ -650,6 +692,7 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
+    /** Actualiza el marcador y las coordenadas del reporte y puede buscar la dirección. */
     private fun updateIncidentLocation(point: GeoPoint, resolveAddress: Boolean = true) {
         selectedIncidentPoint = point
         incidentMarker?.position = point
@@ -671,6 +714,7 @@ class HomeActivity : AppCompatActivity() {
         if (resolveAddress) resolveAddressFromCoordinates(point)
     }
 
+    /** Reemplaza la consulta de dirección anterior y muestra el resultado del punto elegido. */
     private fun resolveAddressFromCoordinates(point: GeoPoint) {
         geocodeJob?.cancel()
         geocodeJob = lifecycleScope.launch(Dispatchers.IO) {
@@ -684,6 +728,7 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
+    /** Consulta la dirección en Geocoder mediante la API que admite la versión de Android. */
     private suspend fun getAddressesFromPoint(
         geocoder: Geocoder,
         latitude: Double,
@@ -695,12 +740,14 @@ class HomeActivity : AppCompatActivity() {
             suspendCancellableCoroutine { continuation ->
                 try {
                     geocoder.getFromLocation(latitude, longitude, 1, object : Geocoder.GeocodeListener {
+                        /** Entrega las direcciones obtenidas si la consulta sigue activa. */
                         override fun onGeocode(addresses: MutableList<Address>) {
                             if (continuation.isActive) {
                                 continuation.resume(addresses)
                             }
                         }
 
+                        /** Completa la consulta sin dirección cuando falla el proveedor de geocodificación. */
                         override fun onError(errorMessage: String?) {
                             if (continuation.isActive) {
                                 continuation.resume(null)
@@ -723,6 +770,7 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
+    /** Formatea una dirección legible y usa las coordenadas si no hay dirección disponible. */
     private fun formatAddress(addresses: List<Address>?, point: GeoPoint): String {
         if (addresses.isNullOrEmpty()) {
             return String.format(Locale.US, "Lat: %.5f, Lon: %.5f", point.latitude, point.longitude)
@@ -745,6 +793,7 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
+    /** Relaciona los controles de inicio y del formulario con sus acciones de navegación, mapa, foto y envío. */
     private fun setupListeners() {
         binding.btnNearby.setOnClickListener {
             startActivity(Intent(this, com.example.georeport.ui.ar.NearbyActivity::class.java))
@@ -807,6 +856,7 @@ class HomeActivity : AppCompatActivity() {
         binding.btnNotifications.setOnClickListener { showNotifications() }
     }
 
+    /** Abre el selector del sistema para elegir una imagen de evidencia. */
     private fun openFilePicker() {
         try {
             pickImageLauncher.launch("image/*")
@@ -816,6 +866,7 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
+    /** Solicita el permiso de cámara o inicia la captura si ya está concedido. */
     private fun checkCameraPermissionAndLaunch() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
             == PackageManager.PERMISSION_GRANTED
@@ -826,6 +877,7 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
+    /** Crea un archivo temporal y entrega su URI a la cámara del sistema. */
     private fun launchCamera() {
         try {
             val imagesFolder = File(cacheDir, "camera_photos")
@@ -847,6 +899,7 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
+    /** Ofrece tomar una foto o elegir otra imagen para la evidencia. */
     private fun showPhotoSourceDialog() {
         val options = arrayOf(
             getString(R.string.btn_take_photo),
@@ -864,6 +917,7 @@ class HomeActivity : AppCompatActivity() {
             .show()
     }
 
+    /** Importa la evidencia a almacenamiento privado y muestra su vista previa. */
     private fun displaySelectedPhoto(uri: Uri, cameraPath: String? = null) {
         photoJob?.cancel()
         photoJob = lifecycleScope.launch {
@@ -899,18 +953,21 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
+    /** Elimina la foto privada indicada si ningún reporte guardado la referencia. */
     private fun deleteUnusedPhoto(path: String?) {
         val file = photoStorage.resolve(path) ?: return
         // A photo may already belong to a saved report, including after recreation.
         if (!reportStore.usesPhoto(file.absolutePath)) file.delete()
     }
 
+    /** Elimina el archivo temporal de una captura si sigue disponible. */
     private fun deleteCameraFile(path: String?) {
         if (path == null) return
         val file = File(path).canonicalFile
         if (file.parentFile == File(cacheDir, "camera_photos").canonicalFile) file.delete()
     }
 
+    /** Habilita o deshabilita los controles mientras se procesa la foto o se guarda el reporte. */
     private fun setStorageBusy(busy: Boolean) {
         val enabled = !busy && !savingReport
         binding.btnSubmitReport.isEnabled = enabled
@@ -921,6 +978,7 @@ class HomeActivity : AppCompatActivity() {
         binding.btnProfile.isEnabled = enabled
     }
 
+    /** Quita la evidencia del formulario, borra su vista previa y limpia el archivo cuando corresponde. */
     private fun clearPhoto(deleteFile: Boolean = true) {
         photoJob?.cancel()
         val previous = selectedPhotoPath
@@ -934,11 +992,13 @@ class HomeActivity : AppCompatActivity() {
         binding.layoutNoPhoto.visibility = View.VISIBLE
     }
 
+    /** Selecciona la categoría y actualiza la opción rápida correspondiente. */
     private fun selectCategory(categoryName: String) {
         binding.actvIncidentCategory.setText(categoryName, false)
         syncSelectedChip(categoryName)
     }
 
+    /** Marca el chip de la categoría elegida o limpia la selección rápida. */
     private fun syncSelectedChip(categoryName: String) {
         when (categoryName) {
             getString(R.string.category_pothole) -> binding.chipPothole.isChecked = true
@@ -1022,9 +1082,11 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
+    /** Muestra un aviso en el inicio ciudadano junto a su barra de navegación. */
     private fun showHomeFeedback(@StringRes message: Int, tone: FeedbackTone) =
         binding.root.showFeedback(message, tone, binding.bottomBar)
 
+    /** Confirma el guardado con el código del reporte y el resultado de sincronización. */
     private fun showReportSaved(ticketNumber: Int, result: ReportSaveResult) {
         val synced = result == ReportSaveResult.SYNCED
         showFeedbackDialog(
@@ -1041,6 +1103,7 @@ class HomeActivity : AppCompatActivity() {
         )
     }
 
+    /** Limpia los datos, la evidencia y el punto del reporte para iniciar otro. */
     private fun resetForm() {
         clearPhoto(deleteFile = false)
         binding.actvIncidentCategory.setText("", false)
@@ -1055,6 +1118,7 @@ class HomeActivity : AppCompatActivity() {
         binding.homeScrollView.smoothScrollTo(0, 0)
     }
 
+    /** Pide confirmación antes de cerrar la sesión ciudadana. */
     private fun showLogoutDialog() {
         geoAlertDialog(FeedbackTone.WARNING)
             .setTitle(getString(R.string.btn_logout))
@@ -1071,50 +1135,30 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private var notificationJob: Job? = null
-    private val inboxPrefs by lazy { getSharedPreferences("citizen_inbox", Context.MODE_PRIVATE) }
-    private fun cachedInbox() = runCatching {
-        org.json.JSONArray(inboxPrefs.getString(currentUserEmail, "[]"))
-    }.getOrElse { org.json.JSONArray() }
-
+    /** Actualiza el contador de notificaciones sin leer. */
     private fun updateBadge() {
-        val items = cachedInbox()
+        val items = approvalInbox.cached(currentUserEmail)
         val count = (0 until items.length()).count { !items.getJSONObject(it).optBoolean("is_read") }
         binding.notificationBadge.text = count.toString()
         binding.notificationBadge.visibility = if (count > 0) View.VISIBLE else View.GONE
         binding.btnNotifications.contentDescription = "Notificaciones: $count sin leer"
     }
 
+    /** Sincroniza las lecturas pendientes y descarga la bandeja actual de la cuenta. */
     private suspend fun refreshNotifications(): Boolean {
         updateBadge()
-        val result = withContext(Dispatchers.IO) {
-            runCatching {
-                com.example.georeport.data.ModerationClient.sessionToken(currentUserEmail)
-                val client = com.example.georeport.data.ModerationClient
-                val pendingPrefix = "read:$currentUserEmail:"
-                inboxPrefs.all.filter { it.key.startsWith(pendingPrefix) && it.value == true }.forEach { (key, _) ->
-                    runCatching { client.readNotification(key.removePrefix(pendingPrefix)) }
-                        .onSuccess { inboxPrefs.edit().remove(key).apply() }
-                }
-                client.inbox().getJSONArray("items")
-            }
-        }
-        result.getOrNull()?.let { remote ->
-            // Conserva lecturas locales pendientes hasta confirmarlas en el servidor.
-            for (i in 0 until remote.length()) {
-                val item = remote.getJSONObject(i)
-                val key = "read:$currentUserEmail:${item.getString("id")}"
-                if (inboxPrefs.getBoolean(key, false)) item.put("is_read", true)
-            }
-            inboxPrefs.edit().putString(currentUserEmail, remote.toString()).apply()
-        }
+        val email = currentUserEmail
+        val result = withContext(Dispatchers.IO) { approvalInbox.refresh(email) }
         updateBadge()
-        return result.isSuccess
+        return result
     }
 
+    /** Abre la bandeja de avisos y permite marcarlos como leídos. */
     private fun showNotifications() {
         lifecycleScope.launch {
             val online = refreshNotifications()
-            val items = cachedInbox()
+            approvalInbox.dismissNotification()
+            val items = approvalInbox.cached(currentUserEmail)
             val body = android.widget.LinearLayout(this@HomeActivity).apply {
                 orientation = android.widget.LinearLayout.VERTICAL
                 val pad = (20 * resources.displayMetrics.density).toInt()
@@ -1135,16 +1179,11 @@ class HomeActivity : AppCompatActivity() {
                     text = (if (!item.optBoolean("is_read")) "● " else "") + item.getString("message") + "\n" + item.getString("decided_at").take(10)
                     setOnClickListener {
                         item.put("is_read", true)
-                        val key = "read:$currentUserEmail:${item.getString("id")}"
-                        inboxPrefs.edit().putBoolean(key, true).putString(currentUserEmail, items.toString()).apply()
+                        val email = currentUserEmail
+                        approvalInbox.markRead(email, item.getString("id"))
                         text = item.getString("message") + "\n" + item.getString("decided_at").take(10)
                         updateBadge()
-                        lifecycleScope.launch(Dispatchers.IO) {
-                            runCatching {
-                                com.example.georeport.data.ModerationClient.sessionToken(currentUserEmail)
-                                com.example.georeport.data.ModerationClient.readNotification(item.getString("id"))
-                            }.onSuccess { inboxPrefs.edit().remove(key).apply() }
-                        }
+                        lifecycleScope.launch(Dispatchers.IO) { approvalInbox.refresh(email) }
                     }
                 }
                 body.addView(button, android.widget.LinearLayout.LayoutParams(-1, -2).apply {
@@ -1154,15 +1193,40 @@ class HomeActivity : AppCompatActivity() {
             geoAlertDialog(FeedbackTone.INFO).setTitle("Notificaciones")
                 .apply { if (items.length() > 0) setMessage("Toca un mensaje para marcarlo como leído.") }
                 .setView(android.widget.ScrollView(this@HomeActivity).apply { addView(body) })
+                .apply {
+                    if (!approvalInbox.canNotify()) setNeutralButton("Ajustes de avisos") { _, _ -> openNotificationSettings() }
+                }
                 .setPositiveButton("Cerrar", null).show()
         }
     }
 
+    /** Abre la configuración de Android para activar los avisos si se denegaron antes. */
+    private fun openNotificationSettings() {
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        } else {
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
+        }
+        startActivity(intent)
+    }
+
+    /** Conserva el enlace de la notificación cuando Android reutiliza Inicio. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+    }
+
+    /** Comprueba la sesión y reactiva el mapa y la consulta periódica de avisos. */
     override fun onResume() {
         super.onResume()
         if (!com.example.georeport.ui.common.SessionNavigation.require(this, com.example.georeport.domain.Role.CIUDADANO)) return
         binding.mapView.onResume()
         setupUserHeader()
+        if (approvalInbox.canNotify()) ApprovalNotificationJob.schedule(this) else ApprovalNotificationJob.cancel(this)
+        if (intent.getBooleanExtra(ApprovalInbox.EXTRA_OPEN_INBOX, false)) {
+            intent.removeExtra(ApprovalInbox.EXTRA_OPEN_INBOX)
+            showNotifications()
+        }
         notificationJob?.cancel()
         notificationJob = lifecycleScope.launch {
             while (true) {
@@ -1175,6 +1239,7 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
+    /** Detiene la consulta periódica de avisos y suspende las actualizaciones del mapa. */
     override fun onPause() {
         super.onPause()
         notificationJob?.cancel()

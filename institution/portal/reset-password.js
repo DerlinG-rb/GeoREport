@@ -15,6 +15,7 @@ if (!/^[0-9a-f]{64}$/.test(token)) {
     form.hidden = false;
 }
 
+/** Valida la confirmación y envía la nueva contraseña con la credencial del enlace vigente. */
 form.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (submit.disabled || !token) return;

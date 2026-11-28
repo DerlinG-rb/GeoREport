@@ -34,6 +34,7 @@ internal enum class FeedbackTone(val surface: Int, val foreground: Int, val icon
     WARNING(R.color.mock_warning, R.color.status_on_warning, R.drawable.ic_feedback_warning),
     INFO(R.color.primary_light, R.color.primary_dark, R.drawable.ic_feedback_info);
 
+    /** Carga el icono del tipo de aviso y aplica su color. */
     fun iconDrawable(context: Context): Drawable =
         DrawableCompat.wrap(checkNotNull(AppCompatResources.getDrawable(context, icon)).mutate()).apply {
             DrawableCompat.setTint(this, context.getColor(foreground))
@@ -42,7 +43,7 @@ internal enum class FeedbackTone(val surface: Int, val foreground: Int, val icon
 
 private data class ActiveFeedback(val message: String, val tone: FeedbackTone, val snackbar: Snackbar)
 
-/** Use the screen's safe padding for the overlay, even while the keyboard changes size. */
+/** Muestra un aviso temporal ajustado a la ventana y evita repetir un mensaje activo. */
 internal fun View.showFeedback(message: CharSequence, tone: FeedbackTone, navigation: View? = null) {
     val windowContent = rootView.findViewById<FrameLayout>(android.R.id.content) ?: return
     val screen = windowContent.getChildAt(0) ?: return
@@ -75,6 +76,7 @@ internal fun View.showFeedback(message: CharSequence, tone: FeedbackTone, naviga
     }
     snackbar.setBackgroundTint(context.getColor(tone.surface))
     snackbar.addCallback(object : Snackbar.Callback() {
+        /** Limpia la referencia al aviso cuando termina de mostrarse. */
         override fun onDismissed(transientBottomBar: Snackbar, event: Int) {
             val active = windowContent.getTag(R.id.geo_active_feedback) as? ActiveFeedback
             if (active?.snackbar === snackbar) windowContent.setTag(R.id.geo_active_feedback, null)
@@ -84,6 +86,7 @@ internal fun View.showFeedback(message: CharSequence, tone: FeedbackTone, naviga
     snackbar.show()
 }
 
+/** Añade un contenedor para avisos que respeta los márgenes del sistema y la barra de navegación. */
 private fun FrameLayout.addFeedbackHost(screen: View, navigation: View?): CoordinatorLayout {
     val host = CoordinatorLayout(context).apply { id = R.id.geo_feedback_host }
     ViewCompat.setOnApplyWindowInsetsListener(host) { _, _ -> WindowInsetsCompat.CONSUMED }
@@ -103,7 +106,9 @@ private fun FrameLayout.addFeedbackHost(screen: View, navigation: View?): Coordi
     addView(host, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
     viewTreeObserver.addOnGlobalLayoutListener(position)
     host.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+        /** Recibe el evento de conexión a la ventana. La limpieza se realiza al desconectar. */
         override fun onViewAttachedToWindow(view: View) = Unit
+        /** Retira los observadores del contenedor al salir de la ventana. */
         override fun onViewDetachedFromWindow(view: View) {
             if (viewTreeObserver.isAlive) viewTreeObserver.removeOnGlobalLayoutListener(position)
             host.removeOnAttachStateChangeListener(this)
@@ -112,9 +117,11 @@ private fun FrameLayout.addFeedbackHost(screen: View, navigation: View?): Coordi
     return host
 }
 
+/** Muestra un aviso temporal a partir de un texto de los recursos de Android. */
 internal fun View.showFeedback(@StringRes message: Int, tone: FeedbackTone, navigation: View? = null) =
     showFeedback(context.getText(message), tone, navigation)
 
+/** Actualiza o esconde un aviso en línea y anuncia sus cambios a los servicios de accesibilidad. */
 internal fun TextView.setInlineFeedback(message: CharSequence, tone: FeedbackTone = FeedbackTone.INFO) {
     if (text == message && tag == tone) {
         visibility = if (message.isEmpty()) View.GONE else View.VISIBLE
@@ -132,11 +139,13 @@ internal fun TextView.setInlineFeedback(message: CharSequence, tone: FeedbackTon
     compoundDrawablePadding = context.dp(8)
 }
 
+/** Crea un diálogo Material con el tema compartido y su icono cuando corresponde. */
 internal fun Context.geoAlertDialog(tone: FeedbackTone? = null): MaterialAlertDialogBuilder =
     MaterialAlertDialogBuilder(this, R.style.ThemeOverlay_GeoReport_FeedbackDialog)
         .setBackground(roundedSurface(R.color.surface_card, 24))
         .apply { tone?.let { setIcon(it.iconDrawable(context)) } }
 
+/** Presenta un aviso con título, mensaje y detalle o acción secundaria opcionales. */
 internal fun Context.showFeedbackDialog(
     tone: FeedbackTone,
     title: CharSequence,
@@ -199,12 +208,14 @@ internal fun Context.showFeedbackDialog(
     }
 }
 
+/** Selecciona un mensaje para errores de red, límites de solicitudes u otros fallos. */
 internal fun Exception.connectionFeedback(fallback: String): String = when {
     this is ServerException && status == 429 -> "Espera un momento antes de volver a intentarlo."
     this is IOException -> "Revisa tu conexión e inténtalo de nuevo."
     else -> fallback
 }
 
+/** Devuelve una indicación de nuevo inicio de sesión cuando la credencial expiró o falta. */
 internal fun Exception.sessionFeedback(): String? = when {
     this is ServerException && status == 401 -> "Vuelve a iniciar sesión para continuar."
     message == "La sesión del servidor expiró. Cierra sesión e inicia nuevamente" -> "Vuelve a iniciar sesión para continuar."
@@ -212,6 +223,7 @@ internal fun Exception.sessionFeedback(): String? = when {
     else -> null
 }
 
+/** Traduce los errores de nombre y celular devueltos por el servidor. */
 internal fun ServerException.profileValidationFeedback(): String? = when (message) {
     "Escribe un nombre de hasta 150 caracteres" -> "Escribe un nombre de hasta 150 caracteres."
     "Ingresa un celular válido (mínimo 7 dígitos)" -> "Ingresa un teléfono de hasta 30 caracteres con al menos 7 dígitos."

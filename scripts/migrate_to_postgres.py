@@ -16,6 +16,7 @@ TABLES = ('accounts', 'moderation_reports', 'report_details', 'decisions', 'noti
           'passwords', 'account_profiles', 'sessions', 'notification_reads', 'received')
 
 
+# Crea un respaldo de SQLite, importa sus registros a PostgreSQL y verifica su contenido antes de confirmar.
 def migrate(source_path, target, backup_path=None):
     if not is_postgres(target):
         raise ValueError('El destino debe ser PostgreSQL')
@@ -61,6 +62,7 @@ def migrate(source_path, target, backup_path=None):
     return backup_path, counts
 
 
+# Lee los argumentos de la migración y muestra el respaldo generado y los totales verificados.
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source', default='institution/received.sqlite3')

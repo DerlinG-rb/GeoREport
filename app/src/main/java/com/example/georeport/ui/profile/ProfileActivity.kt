@@ -40,6 +40,7 @@ import com.example.georeport.ui.common.showFeedback
 class ProfileActivity : AppCompatActivity() {
     private var editing = false
 
+    /** Prepara la pantalla de cuenta para consultar o editar el perfil de la sesión actual. */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (!SessionNavigation.require(this)) return
@@ -63,6 +64,7 @@ class ProfileActivity : AppCompatActivity() {
             importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         val headerName = designText("", 20f).apply { setPadding(0, 0, 0, dp(4)) }
+        /** Actualiza el nombre del perfil y las iniciales del encabezado. */
         fun updateHeader(name: String) {
             val label = name.ifBlank { if (admin) "Administrador" else "Ciudadano" }
             headerName.text = label
@@ -87,6 +89,7 @@ class ProfileActivity : AppCompatActivity() {
         binding.etProfileEmail.setText(email)
         binding.etProfileEmail.keyListener = null
 
+        /** Rellena los campos con el nombre y celular guardados. */
         fun showSavedProfile() {
             val name = users.getUserName(email).orEmpty()
             updateHeader(name)
@@ -94,6 +97,7 @@ class ProfileActivity : AppCompatActivity() {
             binding.etProfilePhone.setText(users.getSessionPhone())
         }
 
+        /** Ajusta los campos y botones según el modo de edición o guardado. */
         fun showEditState() {
             val canEdit = editing && !saving
             for ((field, listener) in editableFields) {
@@ -114,6 +118,7 @@ class ProfileActivity : AppCompatActivity() {
             binding.btnProfileLogout.isEnabled = !saving
         }
 
+        /** Cierra el teclado, termina la edición y restaura los datos guardados. */
         fun finishEditing() {
             WindowCompat.getInsetsController(window, binding.root).hide(WindowInsetsCompat.Type.ime())
             editing = false
@@ -123,6 +128,7 @@ class ProfileActivity : AppCompatActivity() {
             showEditState()
         }
 
+        /** Solicita confirmación si el administrador va a salir con cambios de perfil sin guardar. */
         fun withSavedChanges(action: () -> Unit) {
             val changed = binding.etProfileName.text?.toString().orEmpty() != users.getUserName(email).orEmpty() ||
                 binding.etProfilePhone.text?.toString().orEmpty() != users.getSessionPhone()
@@ -144,7 +150,7 @@ class ProfileActivity : AppCompatActivity() {
                 else {
                     startActivity(Intent(this, ReportsActivity::class.java).apply {
                         putExtra("admin", admin)
-                        putExtra("deliveries", admin && tab == 2)
+                        if (admin) putExtra("adminDestination", tab)
                     })
                     finish()
                 }
@@ -223,6 +229,7 @@ class ProfileActivity : AppCompatActivity() {
         }
     }
 
+    /** Guarda si la pantalla estaba en modo de edición antes de recrearse. */
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean(STATE_EDITING, editing)
